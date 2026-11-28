@@ -177,6 +177,15 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
     public var allowedURLSchemes: [String] = []
     public var sortBy: RowSort = .longestWaiting
     public var groupBy: RowGrouping = .none
+    /// Row details beyond title, repo, `+added −removed`, and the timers. Off by default to keep rows quiet; the
+    /// hover card always shows the number and file count.
+    public var showPRNumber = false
+    public var showFileCount = false
+    public var showDiffBar = false
+    /// `9h 12m work` at the end of the second line. The timer's popover breaks the time down either way.
+    public var showWorkTime = true
+    /// Faint amber or red fill behind urgent rows. Off by default: the timer color already carries the tier.
+    public var tintUrgentRows = false
     public init() {}
 
     /// Missing keys take their defaults, so settings saved before a field existed still load.
@@ -203,6 +212,11 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
         // A choice this build doesn't know (saved by a newer one) falls back instead of failing the whole load.
         sortBy = (try? c.decodeIfPresent(RowSort.self, forKey: .sortBy)) ?? d.sortBy
         groupBy = (try? c.decodeIfPresent(RowGrouping.self, forKey: .groupBy)) ?? d.groupBy
+        showPRNumber = try value(.showPRNumber, d.showPRNumber)
+        showFileCount = try value(.showFileCount, d.showFileCount)
+        showDiffBar = try value(.showDiffBar, d.showDiffBar)
+        showWorkTime = try value(.showWorkTime, d.showWorkTime)
+        tintUrgentRows = try value(.tintUrgentRows, d.tintUrgentRows)
     }
 }
 

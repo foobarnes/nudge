@@ -47,16 +47,19 @@ struct PRRowView: View {
             .accessibilityAction(named: "Hide") { intents.hide(row) }
     }
 
-    /// Option B: `#number` leads the title line; the second line is owner avatar, repo, team, and diff size, with
-    /// the work time (or, revealed, the actions) at its end. Tier shows in the row tint and the timer color.
+    /// Title line (`#number` first when the setting is on); the second line is owner avatar, repo, team, and diff
+    /// size, with the work time (or, revealed, the actions) at its end. Tier shows in the timer color, plus the row
+    /// tint when that setting is on.
     private var content: some View {
         VStack(spacing: Tokens.Space.rowLines) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: "#\(row.pr.number)")
-                    .font(Tokens.Typo.rowNumber)
-                    .monospacedDigit()
-                    .foregroundStyle(isTeam ? Tokens.Palette.secondary : Tokens.Palette.text)
-                    .fixedSize()
+                if state.settings.showPRNumber {
+                    Text(verbatim: "#\(row.pr.number)")
+                        .font(Tokens.Typo.rowNumber)
+                        .monospacedDigit()
+                        .foregroundStyle(isTeam ? Tokens.Palette.secondary : Tokens.Palette.text)
+                        .fixedSize()
+                }
                 title
                     .font(Tokens.Typo.rowTitle)
                     .foregroundStyle(isTeam ? Tokens.Palette.secondary : Tokens.Palette.text)
@@ -75,7 +78,14 @@ struct PRRowView: View {
                 subtitle
                 // Only the shown one takes width, so the narrow work time leaves line 2 room for the repo name.
                 Group {
-                    if revealed { actions } else { WorkChip(seconds: row.workSeconds, tier: row.tier, plain: true) }
+                    if revealed {
+                        actions
+                    } else if state.settings.showWorkTime {
+                        WorkChip(seconds: row.workSeconds, tier: row.tier, plain: true)
+                    } else {
+                        // Holds line 2 at the actions' height so the row doesn't grow on hover.
+                        Color.clear.frame(width: 0)
+                    }
                 }
                 .transition(.opacity)
                 .frame(height: IconButtonStyle.height)
@@ -133,12 +143,14 @@ struct PRRowView: View {
                 if grouping != .repository || row.pr.via.isTeam {
                     Text(verbatim: "·").foregroundStyle(Tokens.Palette.tertiary)
                 }
-                Label(diff.filesLabel, systemImage: "doc")
-                    .labelStyle(MiniLabelStyle())
-                    .monospacedDigit()
-                    .fixedSize()
+                if state.settings.showFileCount {
+                    Label(diff.filesLabel, systemImage: "doc")
+                        .labelStyle(MiniLabelStyle())
+                        .monospacedDigit()
+                        .fixedSize()
+                }
                 // The bar gives way to the action cluster while revealed.
-                DiffStatView(diff: diff, showsBar: !revealed)
+                DiffStatView(diff: diff, showsBar: state.settings.showDiffBar && !revealed)
             }
         }
         .font(Tokens.Typo.rowSubtitle)
@@ -171,7 +183,7 @@ struct PRRowView: View {
     }
 
     private var rowTint: Color {
-        Tokens.Tier.rowTint(row.tier) ?? .clear
+        state.settings.tintUrgentRows ? Tokens.Tier.rowTint(row.tier) ?? .clear : .clear
     }
 
     /// Any click on the row closes its card first, so the card never lingers over (or pops after) the action.

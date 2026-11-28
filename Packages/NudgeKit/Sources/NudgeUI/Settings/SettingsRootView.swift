@@ -2,12 +2,13 @@ import NudgeCore
 import SwiftUI
 
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
-    case general, notifications, actions, about
+    case general, list, notifications, actions, about
     public var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .list: "List"
         case .notifications: "Notifications"
         case .actions: "Actions"
         case .about: "About"
@@ -17,6 +18,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .list: "list.bullet"
         case .notifications: "bell"
         case .actions: "play"
         case .about: "info.circle"
@@ -110,6 +112,7 @@ public struct SettingsRootView: View {
     @ViewBuilder private var content: some View {
         switch tab {
         case .general: GeneralSettingsView(state: state, intents: intents)
+        case .list: ListSettingsView(state: state, intents: intents)
         case .notifications: NotificationSettingsView(state: state, intents: intents)
         case .actions: ActionsSettingsView(state: state, intents: intents)
         case .about: AboutSettingsView(state: state, intents: intents)

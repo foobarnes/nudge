@@ -120,6 +120,22 @@ import Testing
         #expect(loaded.soundOnNewRequests)
         #expect(loaded.sortBy == .longestWaiting)
         #expect(loaded.groupBy == RowGrouping.none)
+        #expect(!loaded.showPRNumber)
+        #expect(!loaded.showFileCount)
+        #expect(!loaded.showDiffBar)
+        #expect(loaded.showWorkTime)
+        #expect(!loaded.tintUrgentRows)
+    }
+
+    @Test func rowDetailChoicesRoundTrip() {
+        var settings = NudgeSettings()
+        settings.showPRNumber = true
+        settings.tintUrgentRows = true
+        Store(defaults: defaults).save(settings)
+        let loaded = Store(defaults: defaults).loadSettings()
+        #expect(loaded.showPRNumber)
+        #expect(loaded.tintUrgentRows)
+        #expect(!loaded.showFileCount)
     }
 
     @Test func unknownSortFromANewerBuildFallsBack() {
