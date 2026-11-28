@@ -48,11 +48,13 @@ enum Tokens {
     }
 
     enum Tier {
+        /// Ochre and a clear red rather than brown and brick (they read muddy once rows stopped being tinted); dark
+        /// mode is a little less saturated. All hold 4.5:1 against stand-ins for the hovered row (#D8D8DA light, #3C3C40 dark).
         static func text(_ tier: NudgeCore.Tier) -> Color {
             switch tier {
             case .fresh: dynamic(light: 0x2C2C30, dark: 0xD1D1D6)
-            case .amber: dynamic(light: 0x7A3300, dark: 0xFFB35C)
-            case .red: dynamic(light: 0x8F1A0E, dark: 0xFF8A80)
+            case .amber: dynamic(light: 0x865300, dark: 0xF0BE78)
+            case .red: dynamic(light: 0xA8322B, dark: 0xF29B92)
             }
         }
 

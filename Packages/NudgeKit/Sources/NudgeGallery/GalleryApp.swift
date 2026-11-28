@@ -33,7 +33,7 @@ enum Scene: String, CaseIterable, Identifiable {
     case dropdown, dropdownSnoozed, dropdownEmpty, dropdownAuthError, dropdownNotice, dropdownGrouped
     case rowRest, rowHovered, rowHoveredRed, rowHoveredAmber, rowHoveredTeam, hoverCards, hoverCardPopover,
          workTimePopover, snoozeMenu
-    case settingsGeneral, settingsNotifications, settingsActions, settingsAbout
+    case settingsGeneral, settingsList, settingsNotifications, settingsActions, settingsAbout
     case settingsAboutChecking, settingsAboutUpToDate, settingsAboutAvailable, settingsAboutFailed
     case morphTopTrailing, morphTopLeading, morphBottomTrailing, morphBottomLeading
     case clearCollapsed, clearExpanded, clearCheck
@@ -207,7 +207,7 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
-        case .settingsGeneral, .settingsNotifications, .settingsActions, .settingsAbout, .settingsAboutChecking,
+        case .settingsGeneral, .settingsList, .settingsNotifications, .settingsActions, .settingsAbout, .settingsAboutChecking,
              .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
         }
@@ -235,6 +235,7 @@ struct GalleryView: View {
 
     private var tab: SettingsTab {
         switch scene {
+        case .settingsList: .list
         case .settingsNotifications: .notifications
         case .settingsActions: .actions
         case .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
