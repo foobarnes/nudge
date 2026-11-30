@@ -30,7 +30,7 @@ struct GalleryApp: App {
 enum Scene: String, CaseIterable, Identifiable {
     case pillMixed, pillFresh, pillAmber, pillRed, pillTeam, pillOffHours, pillStale, pillAuthError, pillAllClear,
          pillCheck, pillDimmed, pillLoading, pillExpanded, pillExpandedBottom, pillExpandedSnoozed, pillExpandedNotice
-    case dropdown, dropdownSnoozed, dropdownEmpty, dropdownAuthError, dropdownNotice, dropdownGrouped
+    case dropdown, dropdownSnoozed, dropdownEmpty, dropdownLoading, dropdownAuthError, dropdownNotice, dropdownGrouped
     case rowRest, rowHovered, rowHoveredRed, rowHoveredAmber, rowHoveredTeam, hoverCards, hoverCardPopover,
          workTimePopover, snoozeMenu
     case settingsGeneral, settingsList, settingsNotifications, settingsActions, settingsAbout
@@ -64,7 +64,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .pillExpanded, .pillExpandedBottom, .pillExpandedSnoozed, .pillExpandedNotice,
              .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck: CGSize(width: 520, height: 540)
-        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
+        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
             CGSize(width: 460, height: 660)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam: CGSize(width: 500, height: 200)
         case .hoverCards: CGSize(width: 460, height: 440)
@@ -184,7 +184,7 @@ struct GalleryView: View {
         case .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew:
             pill
-        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
+        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
             DropdownView(state: state, intents: intents).padding(8)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam:
             // Hovered row: red (0), amber (1) or team (3); another row rests below it.
@@ -284,7 +284,7 @@ struct GalleryView: View {
         case .pillDimmed:
             s = .sample(.mixed)
             s.pillDimmed = true
-        case .pillLoading: s = .sample(.loading)
+        case .pillLoading, .dropdownLoading: s = .sample(.loading)
         case .pillExpanded:
             s = .sample(.mixed)
             s.pillExpanded = true
