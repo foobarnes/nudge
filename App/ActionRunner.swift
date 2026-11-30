@@ -58,7 +58,7 @@ final class ActionRunner {
                     let file = try writeScript(script)
                     switch action.kind {
                     case .background: enqueue(BackgroundJob(name: action.name, script: file, label: pr.repo + "#" + String(pr.number)))
-                    case .terminal, .openURL: openInTerminal(file, actionName: action.name)
+                    case .terminal, .openURL: openInTerminal(file, actionName: action.name, repo: pr.repo)
                     }
                 } catch {
                     alerts.alert(title: "“\(action.name)” couldn't run", body: error.localizedDescription)
@@ -83,7 +83,7 @@ final class ActionRunner {
 
     // MARK: Terminal
 
-    private func openInTerminal(_ script: URL, actionName: String) {
+    private func openInTerminal(_ script: URL, actionName: String, repo: String) {
         let terminal = state.settings.terminalApp
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminal.bundleID) else {
             alerts.alert(title: "“\(actionName)” needs \(terminal.title)",
@@ -105,6 +105,8 @@ final class ActionRunner {
             open(app, ["-e", "/bin/zsh", "-l", "-c", keepOpen], terminal, actionName)
         case .cmux:
             openInCmux(app, command: "/bin/zsh -l \(quoted)", actionName: actionName)
+        case .orca:
+            openInOrca(app, command: "/bin/zsh -l \(quoted)", repo: repo, actionName: actionName)
         case .warp:
             openInWarp(command: "/bin/zsh -l \(quoted)", actionName: actionName)
         case .iterm:
@@ -160,7 +162,7 @@ final class ActionRunner {
             _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
             var status: Int32 = -1
             for _ in 0..<10 {
-                status = await Self.run(cli, arguments)
+                status = await Self.run(cli, arguments).status
                 if status == 0 { return }
                 try? await Task.sleep(for: .milliseconds(500))
             }
@@ -168,16 +170,48 @@ final class ActionRunner {
         }
     }
 
-    private nonisolated static func run(_ executable: URL, _ arguments: [String]) async -> Int32 {
+    /// A new tab in Orca's checkout of the PR's repo, via Orca's bundled CLI. `orca open` launches Orca if needed
+    /// and waits for its runtime. The command is typed into Orca's shell, so the tab stays open after it.
+    private func openInOrca(_ app: URL, command: String, repo: String, actionName: String) {
+        let cli = app.appendingPathComponent("Contents/Resources/bin/orca")
+        let alerts = self.alerts
+        Task {
+            @MainActor func fail(_ body: String) { alerts.alert(title: "“\(actionName)” failed", body: body) }
+            let opened = await Self.run(cli, ["open"]).status
+            guard opened == 0 else { return fail("Orca didn't start (exit \(opened)).") }
+            let list = await Self.run(cli, ["repo", "list", "--json"])
+            guard list.status == 0 else { return fail("Orca didn't list its repos (exit \(list.status)).") }
+            let checkout: String?
+            do { checkout = try OrcaRepoList.checkout(of: repo, in: list.output) } catch {
+                return fail("Orca's repo list wasn't readable: \(error.localizedDescription)")
+            }
+            guard let checkout else {
+                return alerts.alert(title: "“\(actionName)” needs \(repo) in Orca",
+                                    body: "Add the repo to Orca, or pick another terminal in Settings › General.")
+            }
+            let created = await Self.run(cli, ["terminal", "create", "--worktree", "path:" + checkout,
+                                               "--title", actionName, "--command", command, "--focus"]).status
+            if created != 0 { fail("Orca didn't open a terminal (exit \(created)).") }
+        }
+    }
+
+    /// Runs `executable` and returns its exit status and stdout. Stdout is read while the process runs, so large
+    /// output can't fill the pipe and stall it.
+    private nonisolated static func run(_ executable: URL, _ arguments: [String]) async -> (status: Int32, output: Data) {
         await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = executable
-            process.arguments = arguments
-            process.environment = ProcessInfo.processInfo.environment.merging(["CMUX_QUIET": "1"]) { $1 }
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do { try process.run() } catch { continuation.resume(returning: -1) }
+            DispatchQueue.global().async {
+                let process = Process()
+                process.executableURL = executable
+                process.arguments = arguments
+                process.environment = ProcessInfo.processInfo.environment.merging(["CMUX_QUIET": "1"]) { $1 }
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = FileHandle.nullDevice
+                do { try process.run() } catch { return continuation.resume(returning: (-1, Data())) }
+                let output = pipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                continuation.resume(returning: (process.terminationStatus, output))
+            }
         }
     }
 

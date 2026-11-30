@@ -30,10 +30,10 @@ struct GalleryApp: App {
 enum Scene: String, CaseIterable, Identifiable {
     case pillMixed, pillFresh, pillAmber, pillRed, pillTeam, pillOffHours, pillStale, pillAuthError, pillAllClear,
          pillCheck, pillDimmed, pillLoading, pillExpanded, pillExpandedBottom, pillExpandedSnoozed, pillExpandedNotice
-    case dropdown, dropdownSnoozed, dropdownEmpty, dropdownAuthError, dropdownNotice, dropdownGrouped
+    case dropdown, dropdownSnoozed, dropdownEmpty, dropdownLoading, dropdownAuthError, dropdownNotice, dropdownGrouped
     case rowRest, rowHovered, rowHoveredRed, rowHoveredAmber, rowHoveredTeam, hoverCards, hoverCardPopover,
          workTimePopover, snoozeMenu
-    case settingsGeneral, settingsList, settingsNotifications, settingsActions, settingsAbout
+    case settingsGeneral, settingsList, settingsListBusy, settingsListNarrow, settingsNotifications, settingsActions, settingsAbout
     case settingsAboutChecking, settingsAboutUpToDate, settingsAboutAvailable, settingsAboutFailed
     case morphTopTrailing, morphTopLeading, morphBottomTrailing, morphBottomLeading
     case clearCollapsed, clearExpanded, clearCheck
@@ -64,12 +64,13 @@ enum Scene: String, CaseIterable, Identifiable {
         case .pillExpanded, .pillExpandedBottom, .pillExpandedSnoozed, .pillExpandedNotice,
              .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck: CGSize(width: 520, height: 540)
-        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
+        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
             CGSize(width: 460, height: 660)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam: CGSize(width: 500, height: 200)
         case .hoverCards: CGSize(width: 460, height: 440)
         case .hoverCardPopover: CGSize(width: 500, height: 680)
         case .workTimePopover, .snoozeMenu: CGSize(width: 440, height: 360)
+        case .settingsListNarrow: CGSize(width: 1020, height: 820)
         case _ where isSettings: CGSize(width: 1180, height: 820)
         default: CGSize(width: 420, height: 180)
         }
@@ -184,7 +185,7 @@ struct GalleryView: View {
         case .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew:
             pill
-        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
+        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
             DropdownView(state: state, intents: intents).padding(8)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam:
             // Hovered row: red (0), amber (1) or team (3); another row rests below it.
@@ -207,8 +208,11 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
-        case .settingsGeneral, .settingsList, .settingsNotifications, .settingsActions, .settingsAbout, .settingsAboutChecking,
-             .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
+        case .settingsListNarrow:
+            // The window's minimum width: the List preview moves above the settings.
+            SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 960).padding(24)
+        case .settingsGeneral, .settingsList, .settingsListBusy, .settingsNotifications, .settingsActions, .settingsAbout,
+             .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
         }
     }
@@ -235,7 +239,7 @@ struct GalleryView: View {
 
     private var tab: SettingsTab {
         switch scene {
-        case .settingsList: .list
+        case .settingsList, .settingsListBusy, .settingsListNarrow: .list
         case .settingsNotifications: .notifications
         case .settingsActions: .actions
         case .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
@@ -284,7 +288,7 @@ struct GalleryView: View {
         case .pillDimmed:
             s = .sample(.mixed)
             s.pillDimmed = true
-        case .pillLoading: s = .sample(.loading)
+        case .pillLoading, .dropdownLoading: s = .sample(.loading)
         case .pillExpanded:
             s = .sample(.mixed)
             s.pillExpanded = true
@@ -304,6 +308,14 @@ struct GalleryView: View {
         case .dropdownGrouped:
             s = .sample(.mixed)
             s.settings.groupBy = .repository
+        case .settingsListBusy:
+            // Every row detail on and grouped: the tallest List preview.
+            s = .sample(.mixed)
+            s.settings.groupBy = .repository
+            s.settings.showPRNumber = true
+            s.settings.showFileCount = true
+            s.settings.showDiffBar = true
+            s.settings.tintUrgentRows = true
         case .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             s = .sample(.mixed)
             s.updates?.phase = switch scene {
