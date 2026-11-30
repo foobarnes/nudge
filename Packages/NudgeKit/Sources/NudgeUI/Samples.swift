@@ -10,61 +10,8 @@ public enum ActionPreview {
         via: .direct, requestedBy: "bo", requestKey: "RRE_b", requestedAt: nil, waitingSince: nil)
 }
 
-#if DEBUG
-// Synthetic data for previews and the gallery. Mirrors the mockups: acme/*, alice/bo/carmen.
-
-public enum SampleScenario: String, CaseIterable, Sendable {
-    case mixed, fresh, amber, red, teamOnly, offHours, stale, authError, empty, loading, snoozed, notice
-}
-
-public extension NudgeState {
-    static func sample(_ scenario: SampleScenario = .mixed, now: Date = .now) -> NudgeState {
-        let state = NudgeState()
-        let rows = SampleRows.all(now: now)
-        state.status = .ok(lastSync: now.addingTimeInterval(-20))
-        state.viewerLogin = "octocat"
-        state.knownOrgs = [
-            OrgSummary(login: "acme", isViewer: false, waitingCount: 3),
-            OrgSummary(login: "widgets-inc", isViewer: false, waitingCount: 1),
-            OrgSummary(login: "octocat", isViewer: true, waitingCount: 0),
-        ]
-        state.settings.orgRules = ["acme": .notify, "widgets-inc": .notify, "octocat": .silent]
-        state.settings.repoRules = ["acme/infra": .silent, "acme/docs": .hidden]
-        state.settings.actions = SampleRows.actions
-        state.updates = UpdateStatus(lastChecked: now.addingTimeInterval(-25 * 60))
-
-        switch scenario {
-        case .mixed: state.rows = rows
-        case .fresh: state.rows = [rows[2], rows[3]]
-        case .amber: state.rows = [rows[1], rows[2], rows[3]]
-        case .red: state.rows = rows
-        case .teamOnly: state.rows = [rows[3]]
-        case .offHours:
-            state.rows = [rows[1], rows[2], rows[3]]
-            state.isOffHours = true
-        case .stale:
-            state.rows = rows
-            state.status = .stale(lastSync: now.addingTimeInterval(-12 * 60),
-                                  problem: SyncProblem(message: "GitHub is unreachable.", fix: nil))
-        case .authError:
-            state.rows = []
-            state.status = .stale(lastSync: now.addingTimeInterval(-12 * 60),
-                                  problem: SyncProblem(message: "Your gh login expired.", fix: "Run gh auth login"))
-        case .empty: state.rows = []
-        case .loading:
-            state.rows = []
-            state.status = .starting
-        case .snoozed:
-            state.rows = [rows[0], rows[2], rows[3]]
-            state.snoozedRows = [SampleRows.snoozed(rows[1], until: now.addingTimeInterval(3600))]
-        case .notice:
-            state.rows = rows
-            state.notice = SyncProblem(message: "Authorize SSO for acme", fix: "gh auth refresh")
-        }
-        return state
-    }
-}
-
+/// Synthetic requests (acme/*, alice/bo/carmen) for the gallery, previews, and the Settings › List preview, so they
+/// ship in release builds too. Never real data.
 public enum SampleRows {
     public static func all(now: Date) -> [PRRow] {
         [
@@ -132,6 +79,61 @@ public enum SampleRows {
                            requestedAt: since, waitingSince: since, diff: diff)
         return PRRow(pr: pr, level: .notify, tier: tier, workSeconds: work, workSecondsToNextTier: toNext,
                      snoozedUntil: nil, computedAt: now)
+    }
+}
+
+#if DEBUG
+// Synthetic data for previews and the gallery. Mirrors the mockups: acme/*, alice/bo/carmen.
+
+public enum SampleScenario: String, CaseIterable, Sendable {
+    case mixed, fresh, amber, red, teamOnly, offHours, stale, authError, empty, loading, snoozed, notice
+}
+
+public extension NudgeState {
+    static func sample(_ scenario: SampleScenario = .mixed, now: Date = .now) -> NudgeState {
+        let state = NudgeState()
+        let rows = SampleRows.all(now: now)
+        state.status = .ok(lastSync: now.addingTimeInterval(-20))
+        state.viewerLogin = "octocat"
+        state.knownOrgs = [
+            OrgSummary(login: "acme", isViewer: false, waitingCount: 3),
+            OrgSummary(login: "widgets-inc", isViewer: false, waitingCount: 1),
+            OrgSummary(login: "octocat", isViewer: true, waitingCount: 0),
+        ]
+        state.settings.orgRules = ["acme": .notify, "widgets-inc": .notify, "octocat": .silent]
+        state.settings.repoRules = ["acme/infra": .silent, "acme/docs": .hidden]
+        state.settings.actions = SampleRows.actions
+        state.updates = UpdateStatus(lastChecked: now.addingTimeInterval(-25 * 60))
+
+        switch scenario {
+        case .mixed: state.rows = rows
+        case .fresh: state.rows = [rows[2], rows[3]]
+        case .amber: state.rows = [rows[1], rows[2], rows[3]]
+        case .red: state.rows = rows
+        case .teamOnly: state.rows = [rows[3]]
+        case .offHours:
+            state.rows = [rows[1], rows[2], rows[3]]
+            state.isOffHours = true
+        case .stale:
+            state.rows = rows
+            state.status = .stale(lastSync: now.addingTimeInterval(-12 * 60),
+                                  problem: SyncProblem(message: "GitHub is unreachable.", fix: nil))
+        case .authError:
+            state.rows = []
+            state.status = .stale(lastSync: now.addingTimeInterval(-12 * 60),
+                                  problem: SyncProblem(message: "Your gh login expired.", fix: "Run gh auth login"))
+        case .empty: state.rows = []
+        case .loading:
+            state.rows = []
+            state.status = .starting
+        case .snoozed:
+            state.rows = [rows[0], rows[2], rows[3]]
+            state.snoozedRows = [SampleRows.snoozed(rows[1], until: now.addingTimeInterval(3600))]
+        case .notice:
+            state.rows = rows
+            state.notice = SyncProblem(message: "Authorize SSO for acme", fix: "gh auth refresh")
+        }
+        return state
     }
 }
 
