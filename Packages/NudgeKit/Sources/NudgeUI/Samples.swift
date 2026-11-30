@@ -21,7 +21,7 @@ public enum SampleRows {
             row(now: now, id: "PR_b", repo: "acme/api", number: 4211, title: "Fix token refresh race",
                 author: "bo", branch: "fix-refresh", waiting: 18_190, work: 5 * 3600 + 3 * 60, tier: .amber,
                 toNext: 2 * 3600 + 57 * 60, diff: DiffStat(additions: 14, deletions: 3, files: 2)),
-            row(now: now, id: "PR_c", repo: "acme/web", number: 930, title: "Export reports to CSV",
+            row(now: now, id: "PR_c", repo: "widgets-inc/web", number: 930, title: "Export reports to CSV",
                 author: "carmen", branch: "csv-export", waiting: 3803, work: 2 * 3600 + 48 * 60, tier: .fresh,
                 toNext: 1 * 3600 + 12 * 60, diff: DiffStat(additions: 412, deletions: 37, files: 11)),
             row(now: now, id: "PR_d", repo: "acme/infra", number: 88, title: "Bump build dependencies",

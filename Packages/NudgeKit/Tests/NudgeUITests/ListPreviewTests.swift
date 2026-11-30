@@ -85,6 +85,13 @@ struct ListPreviewTests {
         #expect(preview(NudgeSettings()) == before, "\(s) back off didn't restore the defaults")
     }
 
+    /// A grouping that put every sample in one group would show a single header and look like it did nothing.
+    @Test(arguments: RowGrouping.allCases.filter { $0 != .none })
+    func samplesSplitIntoSeveralGroups(_ grouping: RowGrouping) {
+        let groups = RowArrangement.arrange(rows, sort: .longestWaiting, group: grouping)
+        #expect(groups.count >= 2, "the samples fall into \(groups.count) \(grouping) group")
+    }
+
     @Test(arguments: RowGrouping.allCases.filter { $0 != .none })
     func eachGroupingChangesThePreview(_ grouping: RowGrouping) {
         var settings = NudgeSettings()
