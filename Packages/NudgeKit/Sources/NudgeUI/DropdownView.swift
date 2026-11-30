@@ -80,16 +80,10 @@ public struct DropdownView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    if isAllClear {
-                        Image(systemName: "sparkles").foregroundStyle(Tokens.Palette.accentGlyph)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                    Text(title)
-                        .contentTransition(.numericText())
-                        .motion(Motion.roll, value: state.rows.count)
-                }
-                .font(Tokens.Typo.heading)
+                Text(title)
+                    .font(Tokens.Typo.heading)
+                    .contentTransition(.numericText())
+                    .motion(Motion.roll, value: state.rows.count)
                 HStack(spacing: 5) {
                     SyncedDot(status: state.status)
                     SyncedLabel(status: state.status)
@@ -112,13 +106,20 @@ public struct DropdownView: View {
         }
     }
 
-    /// Empty and healthy: the header says so itself, so there's no separate empty row.
     private var isAllClear: Bool {
         if case .ok = state.status { state.rows.isEmpty } else { false }
     }
 
+    /// Fills the list's place so the panel has a body, not just a header and a footer: all clear, the first sync,
+    /// or the sync problem.
     @ViewBuilder private var emptyState: some View {
-        if let problem = state.status.problem {
+        if isAllClear {
+            EmptyMessage(symbol: "sparkles", message: "Nothing is waiting on your review.",
+                         detail: "New requests show up here as soon as they land.")
+                .transition(.opacity)
+        } else if state.status == .starting {
+            EmptyMessage(symbol: nil, message: "Looking for pull requests that need your review.", detail: nil)
+        } else if let problem = state.status.problem {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tokens.Palette.warning)
                 VStack(alignment: .leading, spacing: 2) {
@@ -164,16 +165,18 @@ public struct DropdownView: View {
     private var displayModeSection: some View {
         VStack(spacing: 0) {
             MenuDivider()
+            // A preference, not the panel's content: secondary text and a compact control so it doesn't outweigh
+            // the list (or the empty state) above it.
             HStack(spacing: 8) {
                 MenuIcon(symbol: "timer")
-                Text("Show timers").font(Tokens.Typo.menuItem.weight(.semibold))
+                Text("Show timers").font(Tokens.Typo.menuItem).foregroundStyle(Tokens.Palette.secondary)
                 Spacer(minLength: 12)
                 Segmented(segments: [
                     .init(option: DisplayMode.menuBarOnly, title: "Menu bar"),
                     .init(option: .widgetAlways, title: "Widget"),
                     .init(option: .auto, title: "Auto"),
-                ], selection: displayMode, height: 22)
-                .frame(width: 252)
+                ], selection: displayMode, text: Tokens.Palette.secondary, height: 20)
+                .frame(width: 236)
                 .accessibilityLabel("Show timers")
                 .accessibilityHint(state.settings.displayMode.hint)
             }
@@ -228,6 +231,41 @@ private struct SnoozedRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.accessibilityLabel)
         .accessibilityHint("Opens the pull request")
+    }
+}
+
+/// The centered message in place of an empty list. With no symbol it shows a spinner (the first sync).
+private struct EmptyMessage: View {
+    let symbol: String?
+    let message: String
+    let detail: String?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().fill(Tokens.Palette.accentGlyph.opacity(0.14))
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Tokens.Palette.accentGlyph)
+                        .symbolEffect(.bounce, options: .nonRepeating, value: symbol)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .accessibilityHidden(true)
+            VStack(spacing: 3) {
+                Text(message).font(Tokens.Typo.menuItem.weight(.semibold))
+                if let detail {
+                    Text(detail).font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14).padding(.bottom, 18)
+        .accessibilityElement(children: .combine)
     }
 }
 
