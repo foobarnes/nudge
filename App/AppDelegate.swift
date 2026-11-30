@@ -49,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         dropdown = DropdownPanel(state: state, intents: intents)
         pill = PillController(state: state, intents: intents) { [weak self] in self?.statusItem.screen }
-        statusItem = StatusItemController(state: state, intents: intents, pill: pill, updater: updater) { [weak self] in
+        statusItem = StatusItemController(state: state, intents: intents, pill: pill, updater: updater,
+                                          devTag: launch.devTag) { [weak self] in
             self?.toggleDropdown()
         }
         settingsWindow = SettingsWindowController(state: state, intents: intents)
@@ -128,6 +129,15 @@ struct LaunchOptions {
     var toggleEvery: Double?
     /// `-NudgeSnapEvery <seconds>`: drop the pill mid-screen and let it snap, 6 times.
     var snapEvery: Double?
+    /// `-NudgeLabel <text>`: a free-text name for this run (`make run LABEL=...`), shown in the menu bar so parallel
+    /// dev builds are easy to tell apart.
+    var label: String?
+
+    /// What a dev build shows in the menu bar: the label, else the worktree instance, else "DEV".
+    var devTag: String {
+        let instance = Bundle.main.object(forInfoDictionaryKey: "NudgeInstance") as? String
+        return [label, instance].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? "DEV"
+    }
 
     init(defaults: UserDefaults = .standard) {
         #if DEBUG
@@ -137,6 +147,7 @@ struct LaunchOptions {
         if defaults.object(forKey: "NudgeExpandAfter") != nil { expandAfter = defaults.double(forKey: "NudgeExpandAfter") }
         if defaults.object(forKey: "NudgeToggleEvery") != nil { toggleEvery = defaults.double(forKey: "NudgeToggleEvery") }
         if defaults.object(forKey: "NudgeSnapEvery") != nil { snapEvery = defaults.double(forKey: "NudgeSnapEvery") }
+        label = defaults.string(forKey: "NudgeLabel")
         #endif
     }
 }
