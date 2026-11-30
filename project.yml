@@ -33,6 +33,8 @@ targets:
         EXECUTABLE_NAME: Nudge PRs
         PRODUCT_BUNDLE_IDENTIFIER: io.github.foobarnes.nudge
         NUDGE_DISPLAY_NAME: Nudge
+        # Dev instance (one per worktree), set by the Makefile; empty in Release.
+        NUDGE_INSTANCE: ""
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Nudge.entitlements
         # Set by the Release workflow; empty in local builds, which turns the updater off.
@@ -56,8 +58,10 @@ targets:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
           # Its own app, so a dev build runs beside the installed release without sharing its settings, process name,
-          # or login item.
+          # or login item. Each worktree is also its own instance (`make` passes NUDGE_INSTANCE=<worktree folder>), so
+          # parallel dev builds don't share settings either. Builds from the Xcode UI are the "xcode" instance.
+          NUDGE_INSTANCE: xcode
           PRODUCT_NAME: Nudge Dev
           EXECUTABLE_NAME: Nudge PRs Dev
-          PRODUCT_BUNDLE_IDENTIFIER: io.github.foobarnes.nudge.dev
-          NUDGE_DISPLAY_NAME: Nudge Dev
+          PRODUCT_BUNDLE_IDENTIFIER: io.github.foobarnes.nudge.dev.$(NUDGE_INSTANCE)
+          NUDGE_DISPLAY_NAME: Nudge Dev ($(NUDGE_INSTANCE))

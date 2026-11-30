@@ -10,15 +10,18 @@ final class StatusItemController {
     private let intents: NudgeIntents
     private let pill: PillController
     private let updater: Updater
+    /// Dev builds only: names this instance in the menu bar (see `LaunchOptions.devTag`).
+    private let devTag: String
     private let onClick: @MainActor () -> Void
     private var minuteTimer: Timer?
 
-    init(state: NudgeState, intents: NudgeIntents, pill: PillController, updater: Updater,
+    init(state: NudgeState, intents: NudgeIntents, pill: PillController, updater: Updater, devTag: String,
          onClick: @escaping @MainActor () -> Void) {
         self.state = state
         self.intents = intents
         self.pill = pill
         self.updater = updater
+        self.devTag = devTag
         self.onClick = onClick
         guard let button = item.button else { return }
         button.imagePosition = .imageLeading
@@ -66,6 +69,13 @@ final class StatusItemController {
     /// The app menu, shared by this item and a right-click on the collapsed pill.
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
+        #if DEBUG
+        // The full tag, since the menu bar title truncates a long label.
+        let tag = MenuAction("Nudge Dev: \(devTag)") {}
+        tag.isEnabled = false
+        menu.addItem(tag)
+        menu.addItem(.separator())
+        #endif
         menu.addItem(MenuAction("Open List") { [intents] in intents.openDropdown() })
         if pill.isShown {
             menu.addItem(MenuAction("Hide Pill") { [intents] in intents.dismissPill() })
@@ -103,14 +113,16 @@ final class StatusItemController {
         guard let button = item.button else { return }
         button.image = .nudgeGlyph(stale: a.isStale)
         let count = a.count > 0 ? "\(a.count)" : ""
+        let waiting = a.count == 1 ? "1 review waiting" : "\(a.count) reviews waiting"
         #if DEBUG
-        // Tells a dev build apart from the installed release sitting next to it in the menu bar.
-        button.title = count.isEmpty ? "DEV" : "DEV \(count)"
+        // Tells dev builds apart from the installed release and from each other (one per worktree, or per LABEL).
+        let tag = devTag.count > 24 ? String(devTag.prefix(23)) + "…" : devTag
+        button.title = count.isEmpty ? tag : "\(tag) \(count)"
+        button.setAccessibilityLabel("Nudge Dev \(devTag), \(waiting)\(a.isStale ? ", sync problem" : "")")
         #else
         button.title = count
-        #endif
-        let waiting = a.count == 1 ? "1 review waiting" : "\(a.count) reviews waiting"
         button.setAccessibilityLabel("Nudge, \(waiting)\(a.isStale ? ", sync problem" : "")")
+        #endif
     }
 }
 
