@@ -70,8 +70,8 @@ struct ListPreviewTests {
     func matchesTheDropdownList(_ c: PreviewCase) {
         let preview = preview(c.settings)
         let list = dropdownList(c.settings)
-        // Four rows at least: a blank render would match a blank render.
-        #expect(preview.height >= 4 * 2 * 40, "preview rendered \(preview.height)px tall: \(preview.write("preview-\(c.name)"))")
+        // Four rows at least: a blank render would match a blank render. In points, since CI draws at 1x and Macs at 2x.
+        #expect(preview.rep.size.height >= 4 * 40, "preview rendered \(preview.rep.size.height)pt tall: \(preview.write("preview-\(c.name)"))")
         #expect(preview == list, "preview \(preview.write("preview-\(c.name)")) vs list \(list.write("list-\(c.name)"))")
     }
 
