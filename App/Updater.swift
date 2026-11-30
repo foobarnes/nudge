@@ -61,11 +61,36 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         MainActor.assumeIsolated { state.updates?.phase = .upToDate }
     }
 
+    /// The buttons in Sparkle's prompt. Skip clears the banner for good: background checks (and the About check,
+    /// which also runs as one) leave skipped versions out. Remind Me Later keeps it up.
+    nonisolated func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
+                             forUpdate updateItem: SUAppcastItem, state updateState: SPUUserUpdateState) {
+        let version = updateItem.displayVersionString
+        let installing = choice == .install || updateState.stage == .installing
+        MainActor.assumeIsolated {
+            switch choice {
+            case .skip: state.updates?.phase = .idle
+            default: state.updates?.phase = installing ? .installing(version: version) : .available(version: version)
+            }
+        }
+    }
+
+    nonisolated func userDidCancelDownload(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { backToAvailable() }
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: any Error) {
+        let message = error.localizedDescription
+        MainActor.assumeIsolated { state.updates?.phase = .failed(message: message) }
+    }
+
     nonisolated func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         let error = error as NSError?
+        let canceled = error?.code == Int(SUError.installationCanceledError.rawValue)
         let benign: Set<Int> = [Int(SUError.noUpdateError.rawValue), Int(SUError.installationCanceledError.rawValue)]
         let message = error.flatMap { benign.contains($0.code) ? nil : $0.localizedDescription }
         MainActor.assumeIsolated {
+            if canceled { backToAvailable() }
             guard var updates = state.updates else { return }
             if let message {
                 updates.phase = .failed(message: message)
@@ -75,5 +100,10 @@ final class Updater: NSObject, SPUUpdaterDelegate {
             }
             state.updates = updates
         }
+    }
+
+    /// An install that stopped short (download canceled, authorization declined) puts the banner back.
+    private func backToAvailable() {
+        if case let .installing(version) = state.updates?.phase { state.updates?.phase = .available(version: version) }
     }
 }

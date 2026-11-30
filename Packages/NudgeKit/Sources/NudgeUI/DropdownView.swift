@@ -23,6 +23,11 @@ public struct DropdownView: View {
     public var body: some View {
         VStack(spacing: 2) {
             header
+            if let offer = state.updates?.offer {
+                UpdateBanner(offer: offer, compact: true, install: intents.installUpdate)
+                    .padding(.horizontal, 2).padding(.bottom, 6)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if state.rows.isEmpty { emptyState } else {
                 RowList(state: state, intents: intents, live: true, activeID: activeRow?.id)
             }
@@ -35,6 +40,7 @@ public struct DropdownView: View {
         .frame(maxHeight: Tokens.Size.panelMaxHeight + 200)
         .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(Tokens.Palette.text)
+        .motion(Motion.crossfade, value: state.updates?.offer == nil)
         .glassEffect(.regular, in: .rect(cornerRadius: Tokens.Radius.dropdown, style: .continuous))
         .padding(16)
         .focusable()

@@ -267,11 +267,13 @@ public struct OrgSummary: Hashable, Identifiable, Sendable {
     }
 }
 
-/// What the in-app updater last reported, for Settings → About. The shell's Sparkle updater writes it.
+/// What the in-app updater last reported, for Settings and the update banner. The shell's Sparkle updater writes it.
 public struct UpdateStatus: Hashable, Sendable {
     public enum Phase: Hashable, Sendable {
         case idle, checking, upToDate
         case available(version: String)
+        /// The user chose Install in Sparkle's prompt; it downloads, installs, and relaunches.
+        case installing(version: String)
         case failed(message: String)
     }
     public var phase: Phase

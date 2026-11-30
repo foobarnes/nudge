@@ -30,10 +30,11 @@ struct GalleryApp: App {
 enum Scene: String, CaseIterable, Identifiable {
     case pillMixed, pillFresh, pillAmber, pillRed, pillTeam, pillOffHours, pillStale, pillAuthError, pillAllClear,
          pillCheck, pillDimmed, pillLoading, pillExpanded, pillExpandedBottom, pillExpandedSnoozed, pillExpandedNotice
-    case dropdown, dropdownSnoozed, dropdownEmpty, dropdownLoading, dropdownAuthError, dropdownNotice, dropdownGrouped
+    case dropdown, dropdownSnoozed, dropdownEmpty, dropdownLoading, dropdownAuthError, dropdownNotice, dropdownGrouped, dropdownUpdate,
+         dropdownUpdateInstalling, updateFlow
     case rowRest, rowHovered, rowHoveredRed, rowHoveredAmber, rowHoveredTeam, hoverCards, hoverCardPopover,
          workTimePopover, snoozeMenu
-    case settingsGeneral, settingsList, settingsNotifications, settingsActions, settingsAbout
+    case settingsGeneral, settingsGeneralUpdate, settingsList, settingsNotifications, settingsActions, settingsAbout
     case settingsAboutChecking, settingsAboutUpToDate, settingsAboutAvailable, settingsAboutFailed
     case morphTopTrailing, morphTopLeading, morphBottomTrailing, morphBottomLeading
     case clearCollapsed, clearExpanded, clearCheck
@@ -64,7 +65,8 @@ enum Scene: String, CaseIterable, Identifiable {
         case .pillExpanded, .pillExpandedBottom, .pillExpandedSnoozed, .pillExpandedNotice,
              .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck: CGSize(width: 520, height: 540)
-        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
+        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped, .dropdownUpdate,
+             .dropdownUpdateInstalling, .updateFlow:
             CGSize(width: 460, height: 660)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam: CGSize(width: 500, height: 200)
         case .hoverCards: CGSize(width: 460, height: 440)
@@ -110,6 +112,7 @@ struct GalleryView: View {
             if scene.isClear { return await replayAllClear() }
             if scene == .newRequest { return await replayNewRequest() }
             if scene == .hoverCardPopover { return await reopenGrownCard() }
+            if scene == .updateFlow { return await replayUpdate() }
             guard scene.isMorph else { return }
             let slow = ProcessInfo.processInfo.arguments.contains("-slow")
             while !Task.isCancelled {
@@ -152,6 +155,27 @@ struct GalleryView: View {
         fflush(stdout)
     }
 
+    /// No update, then one is found (printing "AVAILABLE", the capture's time zero), the user installs it
+    /// ("INSTALLING"), and Nudge relaunches on the new version ("DONE").
+    private func replayUpdate() async {
+        while !Task.isCancelled {
+            state.updates?.phase = .idle
+            try? await Task.sleep(for: .milliseconds(1500))
+            state.updates?.phase = .available(version: "0.5.0")
+            print("AVAILABLE")
+            fflush(stdout)
+            try? await Task.sleep(for: .milliseconds(3000))
+            state.updates?.phase = .installing(version: "0.5.0")
+            print("INSTALLING")
+            fflush(stdout)
+            try? await Task.sleep(for: .milliseconds(2500))
+            state.updates?.phase = .upToDate
+            print("DONE")
+            fflush(stdout)
+            try? await Task.sleep(for: .milliseconds(1000))
+        }
+    }
+
     /// Two requests wait; a third arrives (printing "NEW", the capture's time zero), a reminder follows 3s later
     /// ("REMIND"), then it's opened and the round restarts.
     private func replayNewRequest() async {
@@ -184,7 +208,8 @@ struct GalleryView: View {
         case .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew:
             pill
-        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped:
+        case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped, .dropdownUpdate,
+             .dropdownUpdateInstalling, .updateFlow:
             DropdownView(state: state, intents: intents).padding(8)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam:
             // Hovered row: red (0), amber (1) or team (3); another row rests below it.
@@ -207,7 +232,7 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
-        case .settingsGeneral, .settingsList, .settingsNotifications, .settingsActions, .settingsAbout, .settingsAboutChecking,
+        case .settingsGeneral, .settingsGeneralUpdate, .settingsList, .settingsNotifications, .settingsActions, .settingsAbout, .settingsAboutChecking,
              .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
         }
@@ -258,6 +283,9 @@ struct GalleryView: View {
             hide: { row in state.rows.removeAll { $0.id == row.id } },
             updateSettings: { change in change(&state.settings) })
         intents.checkForUpdates = { state.updates?.phase = .checking }
+        intents.installUpdate = {
+            if case let .available(version) = state.updates?.phase { state.updates?.phase = .installing(version: version) }
+        }
         intents.setChecksForUpdatesAutomatically = { state.updates?.checksAutomatically = $0 }
         return intents
     }
@@ -304,6 +332,12 @@ struct GalleryView: View {
         case .dropdownGrouped:
             s = .sample(.mixed)
             s.settings.groupBy = .repository
+        case .dropdownUpdate, .settingsGeneralUpdate:
+            s = .sample(.mixed)
+            s.updates?.phase = .available(version: "0.5.0")
+        case .dropdownUpdateInstalling:
+            s = .sample(.mixed)
+            s.updates?.phase = .installing(version: "0.5.0")
         case .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             s = .sample(.mixed)
             s.updates?.phase = switch scene {
