@@ -8,6 +8,23 @@ import Testing
         #expect(DurationFormat.compact(30) == "<1m")
     }
 
+    /// Rounds down, so "4h" appears exactly when the 4h amber threshold is crossed.
+    @Test func rounded() {
+        #expect(DurationFormat.rounded(30) == "<1m")
+        #expect(DurationFormat.rounded(2_880) == "48m")
+        #expect(DurationFormat.rounded(10_080) == "2h")       // 2h 48m
+        #expect(DurationFormat.rounded(14_399) == "3h")       // 3h 59m 59s
+        #expect(DurationFormat.rounded(14_400) == "4h")
+        #expect(DurationFormat.rounded(86_399) == "23h")
+        #expect(DurationFormat.rounded(136_800) == "1d")      // 1d 14h
+        #expect(DurationFormat.rounded(-5) == "<1m")
+    }
+
+    @Test func style() {
+        #expect(DurationFormat.string(10_080, .exact) == "2h 48m")
+        #expect(DurationFormat.string(10_080, .rounded) == "2h")
+    }
+
     @Test func clock() {
         #expect(DurationFormat.clock(15_127) == "4:12:07")
     }

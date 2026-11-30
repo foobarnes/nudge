@@ -111,9 +111,10 @@ struct WorkChip: View {
     let tier: Tier
     /// Text in the tier color with no fill, for the row's second line.
     var plain = false
+    var style: DurationStyle = .exact
 
     var body: some View {
-        Chip(symbol: "briefcase.fill", text: "\(DurationFormat.compact(seconds ?? 0)) work",
+        Chip(symbol: "briefcase.fill", text: "\(DurationFormat.string(seconds ?? 0, style)) work",
              fill: plain ? .clear : Tokens.Tier.chipFill(tier),
              color: tier == .fresh ? Tokens.Palette.secondary : Tokens.Tier.text(tier), inset: !plain)
             .accessibilityLabel("\(Format.spoken(seconds ?? 0)) of work time")
@@ -225,6 +226,8 @@ struct TimerText: View {
     let since: Date?
     let tier: Tier
     var live = false
+    /// When not live: "2h 48m" or "2h".
+    var style: DurationStyle = .exact
     var font: Font = Tokens.Typo.rowTimer
     var tracking: CGFloat = -0.36
     /// Stale sync: keeps counting in the secondary color (States board).
@@ -250,7 +253,7 @@ struct TimerText: View {
     private func label(at date: Date) -> String {
         guard let since else { return "—" }
         let seconds = date.timeIntervalSince(since)
-        return live ? DurationFormat.clock(seconds) : DurationFormat.compact(seconds)
+        return live ? DurationFormat.clock(seconds) : DurationFormat.string(seconds, style)
     }
 }
 

@@ -10,6 +10,19 @@ public enum DurationFormat {
         return m < 1 ? "<1m" : "\(m)m"
     }
 
+    /// "<1m", "45m", "4h", "2d": the largest unit only, rounded down, so the label never runs ahead of the tier
+    /// color ("4h" appears exactly when the 4h threshold turns the timer amber).
+    public static func rounded(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds))
+        if s >= 86_400 { return "\(s / 86_400)d" }
+        if s >= 3600 { return "\(s / 3600)h" }
+        return s < 60 ? "<1m" : "\(s / 60)m"
+    }
+
+    public static func string(_ seconds: TimeInterval, _ style: DurationStyle) -> String {
+        style == .rounded ? rounded(seconds) : compact(seconds)
+    }
+
     /// "4:12:07", "27:03:11" — hours are not rolled into days.
     public static func clock(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds))

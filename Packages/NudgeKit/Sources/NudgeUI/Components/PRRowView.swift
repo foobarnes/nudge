@@ -81,7 +81,7 @@ struct PRRowView: View {
                     if revealed {
                         actions
                     } else if state.settings.showWorkTime {
-                        WorkChip(seconds: row.workSeconds, tier: row.tier, plain: true)
+                        WorkChip(seconds: row.workSeconds, tier: row.tier, plain: true, style: state.settings.durationStyle)
                     } else {
                         // Holds line 2 at the actions' height so the row doesn't grow on hover.
                         Color.clear.frame(width: 0)

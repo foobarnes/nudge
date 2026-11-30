@@ -26,6 +26,18 @@ struct ListSettingsView: View {
                 }
 
                 SettingsCard {
+                    SettingsRow(title: "Time format", note: "“2h 48m” or “2h” on the collapsed widget and each row's work time. Hover for the exact time either way; the open list's live clocks don't change.") {
+                        Segmented(segments: [
+                            .init(option: DurationStyle.exact, title: "Exact"),
+                            .init(option: .rounded, title: "Rounded"),
+                        ], selection: intents.setting(\.durationStyle, from: state),
+                        trackFill: .black.opacity(0.28), selectedFill: .white.opacity(0.18),
+                        text: Tokens.Palette.settingsLabel, selectedText: .white, height: 28)
+                        .frame(width: GeneralSettingsView.menuWidth)
+                    }
+                }
+
+                SettingsCard {
                     rowDetail("Show PR number", note: "#6903 before the title. The hover card always shows it.", \.showPRNumber)
                     Divider().overlay(.white.opacity(0.07))
                     rowDetail("Show file count", note: "“12 files” before the line counts. The hover card always shows it.", \.showFileCount)
