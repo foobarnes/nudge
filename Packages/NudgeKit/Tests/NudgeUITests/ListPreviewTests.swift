@@ -44,6 +44,28 @@ enum RowSwitch: CaseIterable, Sendable {
     }
 }
 
+/// Every `NudgeSettings` field, sorted by whether the List tab's preview shows it. A new field fails
+/// `everySettingIsSorted` until it is added to one side, and every previewed one must visibly change the preview.
+enum SettingsCoverage {
+    /// Settings the request list draws, each with a value other than its default.
+    static let previewed: [String: @Sendable (inout NudgeSettings) -> Void] = [
+        "sortBy": { $0.sortBy = .newest },
+        "groupBy": { $0.groupBy = .repository },
+        "showPRNumber": { $0.showPRNumber.toggle() },
+        "showFileCount": { $0.showFileCount.toggle() },
+        "showDiffBar": { $0.showDiffBar.toggle() },
+        "showWorkTime": { $0.showWorkTime.toggle() },
+        "tintUrgentRows": { $0.tintUrgentRows.toggle() },
+    ]
+
+    /// Settings the preview doesn't show: other tabs, or only on hover (snooze label, actions).
+    static let notPreviewed: Set<String> = [
+        "displayMode", "launchAtLogin", "showInDock", "jiggleOnNewRequests", "soundOnNewRequests", "workHours",
+        "thresholds", "terminalApp", "defaultSnooze", "lastCustomSnoozeText", "orgRules", "repoRules", "actions",
+        "allowedURLSchemes",
+    ]
+}
+
 /// The Settings › List preview has to be the dropdown's own list, not a look-alike: these render it and the real
 /// `RowList` side by side and compare pixels, then check that every setting on the tab visibly changes it.
 @MainActor
@@ -75,14 +97,30 @@ struct ListPreviewTests {
         #expect(preview == list, "preview \(preview.write("preview-\(c.name)")) vs list \(list.write("list-\(c.name)"))")
     }
 
-    @Test(arguments: RowSwitch.allCases)
-    func eachSwitchChangesThePreview(_ s: RowSwitch) {
-        var flipped = NudgeSettings()
-        flipped[keyPath: s.key].toggle()
+    @Test func everySettingIsSorted() {
+        let fields = Set(Mirror(reflecting: NudgeSettings()).children.compactMap(\.label))
+        let sorted = Set(SettingsCoverage.previewed.keys).union(SettingsCoverage.notPreviewed)
+        let unsorted = fields.subtracting(sorted).sorted()
+        #expect(unsorted.isEmpty, """
+            New NudgeSettings field \(unsorted): add it to SettingsCoverage.previewed (with a non-default value) if \
+            the request list draws it, otherwise to SettingsCoverage.notPreviewed.
+            """)
+        #expect(sorted.subtracting(fields).isEmpty, "SettingsCoverage names fields that no longer exist: \(sorted.subtracting(fields).sorted())")
+        #expect(Set(SettingsCoverage.previewed.keys).isDisjoint(with: SettingsCoverage.notPreviewed))
+    }
+
+    /// Fails for a List setting the preview can't show, such as one applied while building rows rather than drawing
+    /// them (the samples are built once).
+    @Test(arguments: SettingsCoverage.previewed.keys.sorted())
+    func eachPreviewedSettingChangesThePreview(_ name: String) throws {
+        let change = try #require(SettingsCoverage.previewed[name])
+        var changed = NudgeSettings()
+        change(&changed)
         let before = preview(NudgeSettings())
-        let after = preview(flipped)
-        #expect(before != after, "\(s) changed nothing: \(after.write("switch-\(s)"))")
-        #expect(preview(NudgeSettings()) == before, "\(s) back off didn't restore the defaults")
+        let after = preview(changed)
+        #expect(after != before, "\(name) changed nothing in the preview: \(after.write("setting-\(name)"))")
+        #expect(after == dropdownList(changed), "with \(name) changed the preview no longer matches the dropdown list")
+        #expect(preview(NudgeSettings()) == before, "changing \(name) back didn't restore the default preview")
     }
 
     /// A grouping that put every sample in one group would show a single header and look like it did nothing.
