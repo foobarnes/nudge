@@ -5,6 +5,7 @@ import SwiftUI
 struct ListSettingsView: View {
     let state: NudgeState
     let intents: NudgeIntents
+    private static let sample: TimeInterval = 126_720   // 1d 11h 12m
 
     var body: some View {
         ScrollView {
@@ -26,17 +27,19 @@ struct ListSettingsView: View {
                 }
 
                 SettingsCard {
-                    SettingsRow(title: "Time format", note: "Hover any time for the exact value.") {
+                    SettingsRow(title: "Time format", note: "The widget timer and each row's work time. Hover any time for the exact value.") {
+                        // Each choice is its own example (1d 11h 12m either way), so the options show what they do.
                         Segmented(segments: [
-                            .init(option: DurationStyle.exact, title: "Exact"),
-                            .init(option: .rounded, title: "Rounded"),
+                            .init(option: DurationStyle.exact, title: DurationFormat.string(Self.sample, .exact),
+                                  accessibilityLabel: "Exact"),
+                            .init(option: .rounded, title: DurationFormat.string(Self.sample, .rounded),
+                                  accessibilityLabel: "Rounded"),
                         ], selection: intents.setting(\.durationStyle, from: state),
                         trackFill: .black.opacity(0.28), selectedFill: .white.opacity(0.18),
                         text: Tokens.Palette.settingsLabel, selectedText: .white, height: 28)
+                        .monospacedDigit()
                         .frame(width: GeneralSettingsView.menuWidth)
                     }
-                    DurationStylePreview(style: state.settings.durationStyle)
-                        .padding(.bottom, 6)
                 }
 
                 SettingsCard {
@@ -59,43 +62,6 @@ struct ListSettingsView: View {
         SettingsRow(title: title, note: note) {
             Toggle(title, isOn: intents.setting(key, from: state))
                 .labelsHidden().toggleStyle(SettingsSwitchStyle())
-        }
-    }
-}
-
-/// The two places the time format applies, with sample times that change as the setting does: the collapsed widget
-/// waiting 1d 11h 12m ("1d 11h" or "35h") and a row's 9h 12m of work time ("9h 12m" or "9h").
-private struct DurationStylePreview: View {
-    let style: DurationStyle
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 28) {
-            sample("Widget") {
-                HStack(spacing: 8) {
-                    TierDot(tier: .red, isTeam: false)
-                    Text(verbatim: DurationFormat.string(126_720, style))
-                        .font(Tokens.Typo.pillTimer).monospacedDigit().tracking(-0.42)
-                        .foregroundStyle(Tokens.Tier.text(.red))
-                }
-            }
-            sample("Row") {
-                WorkChip(seconds: 33_120, tier: .red, plain: true, style: style)
-            }
-            Spacer(minLength: 0)
-        }
-        .contentTransition(.numericText())
-        .motion(Motion.roll, value: style)
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.Palette.settingsField, in: RoundedRectangle(cornerRadius: Tokens.Radius.settingsField, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(style == .rounded ? "Example: 35 hours, 9 hours work" : "Example: 1 day 11 hours, 9 hours 12 minutes work")
-    }
-
-    private func sample(_ caption: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(caption).font(Tokens.Typo.caption).foregroundStyle(Tokens.Palette.settingsSecondary)
-            content().frame(height: 28, alignment: .leading)
         }
     }
 }

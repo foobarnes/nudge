@@ -7,6 +7,8 @@ struct Segmented<Option: Hashable>: View {
         let title: String
         var symbol: String? = nil
         var selectedFill: Color? = nil
+        /// For a title that is an example rather than a name ("35h" for Rounded).
+        var accessibilityLabel: String? = nil
     }
 
     let segments: [Segment]
@@ -44,6 +46,7 @@ struct Segmented<Option: Hashable>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(segment.accessibilityLabel ?? segment.title)
                 .accessibilityAddTraits(on ? [.isSelected] : [])
             }
         }
