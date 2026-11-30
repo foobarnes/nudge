@@ -34,7 +34,8 @@ enum Scene: String, CaseIterable, Identifiable {
          dropdownUpdateInstalling, updateFlow, updateSkip
     case rowRest, rowHovered, rowHoveredRed, rowHoveredAmber, rowHoveredTeam, hoverCards, hoverCardPopover,
          workTimePopover, snoozeMenu
-    case settingsGeneral, settingsGeneralUpdate, settingsList, settingsNotifications, settingsActions, settingsAbout
+    case settingsGeneral, settingsGeneralUpdate, settingsList, settingsListBusy, settingsListNarrow, settingsNotifications,
+         settingsActions, settingsAbout
     case settingsAboutChecking, settingsAboutUpToDate, settingsAboutAvailable, settingsAboutFailed
     case morphTopTrailing, morphTopLeading, morphBottomTrailing, morphBottomLeading
     case clearCollapsed, clearExpanded, clearCheck
@@ -73,6 +74,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .updateSkip: CGSize(width: 520, height: 230)
         case .hoverCardPopover: CGSize(width: 500, height: 680)
         case .workTimePopover, .snoozeMenu: CGSize(width: 440, height: 360)
+        case .settingsListNarrow: CGSize(width: 1020, height: 820)
         case _ where isSettings: CGSize(width: 1180, height: 820)
         default: CGSize(width: 420, height: 180)
         }
@@ -249,8 +251,12 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
-        case .settingsGeneral, .settingsGeneralUpdate, .settingsList, .settingsNotifications, .settingsActions, .settingsAbout, .settingsAboutChecking,
-             .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
+        case .settingsListNarrow:
+            // The window's minimum width: the List preview moves above the settings.
+            SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 960).padding(24)
+        case .settingsGeneral, .settingsGeneralUpdate, .settingsList, .settingsListBusy, .settingsNotifications,
+             .settingsActions, .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
+             .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
         }
     }
@@ -277,7 +283,7 @@ struct GalleryView: View {
 
     private var tab: SettingsTab {
         switch scene {
-        case .settingsList: .list
+        case .settingsList, .settingsListBusy, .settingsListNarrow: .list
         case .settingsNotifications: .notifications
         case .settingsActions: .actions
         case .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
@@ -356,6 +362,14 @@ struct GalleryView: View {
         case .dropdownUpdateInstalling:
             s = .sample(.mixed)
             s.updates?.phase = .installing(version: "0.5.0")
+        case .settingsListBusy:
+            // Every row detail on and grouped: the tallest List preview.
+            s = .sample(.mixed)
+            s.settings.groupBy = .repository
+            s.settings.showPRNumber = true
+            s.settings.showFileCount = true
+            s.settings.showDiffBar = true
+            s.settings.tintUrgentRows = true
         case .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             s = .sample(.mixed)
             s.updates?.phase = switch scene {

@@ -342,10 +342,17 @@ struct ValidationNote: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Off keeps every avatar on its letter fallback: the Settings › List samples (acme, alice) are made up, so their
+    /// avatars would be strangers' GitHub accounts, and rendering tests never wait on the network.
+    @Entry var loadsAvatars = true
+}
+
 struct Avatar: View {
     let login: String
     var size: CGFloat = 30
     @State private var image: NSImage?
+    @Environment(\.loadsAvatars) private var loads
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
@@ -366,7 +373,7 @@ struct Avatar: View {
         .accessibilityHidden(true)
         .task(id: login) {
             image = nil
-            guard login != "?" else { return }
+            guard loads, login != "?" else { return }
             image = await AvatarCache.shared.image(for: login)
         }
     }

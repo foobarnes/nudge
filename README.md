@@ -57,14 +57,14 @@ Requires **macOS 26 or later**. Nudge updates itself after that.
 
 ```sh
 make bootstrap   # once: tools + Xcode project
-make run         # build and run "Nudge Dev" in the foreground; Ctrl-C quits
-make stop        # quit dev builds left running in any worktree
+make run         # build and run "Nudge Dev" in the foreground; Ctrl-C quits. Name the run with LABEL="..."
+make stop        # quit this worktree's dev build (make stop-all: every worktree's)
 make test        # package tests
 ```
 
-Debug builds are a separate app, "Nudge Dev" (bundle ID `io.github.foobarnes.nudge.dev`, a **DEV** tag in the menu
-bar), so they run beside your installed Nudge without sharing its settings or login item. Install Nudge itself only
-from releases.
+Debug builds are a separate app, "Nudge Dev" (bundle ID `io.github.foobarnes.nudge.dev.<worktree>`, tagged with the
+worktree name or `LABEL` in the menu bar), so they run beside your installed Nudge, and beside each other, without
+sharing settings or a login item. Install Nudge itself only from releases.
 
 The design spec lives in [`docs/specs/`](docs/specs/). Every merge to `main` ships a signed, notarized release with generated notes, and PR titles must be [Conventional Commits](https://www.conventionalcommits.org). See [docs/releasing.md](docs/releasing.md).
 
