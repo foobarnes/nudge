@@ -34,7 +34,7 @@
 | 🟣 **A glass pill that stays out of the way** | It floats above your work, shows a count and the oldest wait, and expands on hover. Drag it anywhere, or keep Nudge in the menu bar only. |
 | 🟠 **Tiers, not noise** | Grey when fresh, amber after 4 working hours, red after 8. One wiggle and one reminder, then it stays quiet. |
 | 🔔 **Notifications you control** | Per-org and per-repo rules, snooze, and "hide until re-requested". |
-| ▶️ **Start-review actions** | One click runs your own commands in Ghostty, cmux, iTerm2, Warp, WezTerm, kitty, Alacritty or Terminal, opens URLs, or runs scripts in the background. PR text is passed as data, never as code. |
+| ▶️ **Start-review actions** | One click runs your own commands in Ghostty, cmux, Orca, iTerm2, Warp, WezTerm, kitty, Alacritty or Terminal, opens URLs, or runs scripts in the background. PR text is passed as data, never as code. |
 | 🔄 **Updates itself** | Signed, notarized and kept current with Sparkle. |
 
 <p align="center">

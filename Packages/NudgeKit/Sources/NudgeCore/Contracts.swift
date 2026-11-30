@@ -29,12 +29,13 @@ public enum NotifyLevel: String, Codable, CaseIterable, Sendable { case notify, 
 public enum DisplayMode: String, Codable, CaseIterable, Sendable { case menuBarOnly, widgetAlways, auto }
 
 public enum TerminalApp: String, Codable, CaseIterable, Sendable {
-    case ghostty, cmux, iterm, warp, wezterm, kitty, alacritty, terminal
+    case ghostty, cmux, orca, iterm, warp, wezterm, kitty, alacritty, terminal
 
     public var title: String {
         switch self {
         case .ghostty: "Ghostty"
         case .cmux: "cmux"
+        case .orca: "Orca"
         case .iterm: "iTerm2"
         case .warp: "Warp"
         case .wezterm: "WezTerm"
@@ -48,6 +49,7 @@ public enum TerminalApp: String, Codable, CaseIterable, Sendable {
         switch self {
         case .ghostty: "com.mitchellh.ghostty"
         case .cmux: "com.cmuxterm.app"
+        case .orca: "com.stablyai.orca"
         case .iterm: "com.googlecode.iterm2"
         case .warp: "dev.warp.Warp-Stable"
         case .wezterm: "com.github.wez.wezterm"
