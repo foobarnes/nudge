@@ -376,7 +376,7 @@ extension SyncStatus {
 
     func syncedLabel(at now: Date = .now) -> String {
         switch self {
-        case .starting: "Syncing…"
+        case .starting: "Not synced yet"   // the dropdown's title already says "Syncing…"
         case let .ok(lastSync): "Synced \(Format.ago(lastSync, now: now))"
         case let .stale(lastSync, _): lastSync.map { "Stale · synced \(Format.ago($0, now: now))" } ?? "Not synced yet"
         }
