@@ -24,7 +24,7 @@ public struct DropdownView: View {
         VStack(spacing: 2) {
             header
             if let offer = state.updates?.offer {
-                UpdateBanner(offer: offer, compact: true, install: intents.installUpdate)
+                UpdateBanner(offer: offer, compact: true, install: intents.installUpdate, skip: intents.skipUpdate)
                     .padding(.horizontal, 2).padding(.bottom, 6)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }

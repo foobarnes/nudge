@@ -153,6 +153,12 @@ public enum GalleryViews {
         PRRowView(row: row, state: state, intents: intents, live: true, isActive: revealed)
     }
 
+    /// The update banner with Skip held out or tucked away, since the gallery can't hover.
+    @MainActor public static func updateBanner(version: String, compact: Bool, skipShown: Bool) -> some View {
+        UpdateBanner(offer: .init(version: version, installing: false), compact: compact, skipShown: skipShown,
+                     install: {}, skip: {})
+    }
+
     /// A row whose hover card `cardOpen` opens instead of the pointer, presented as the app presents it (an
     /// `NSPopover`).
     @MainActor public static func row(_ row: PRRow, state: NudgeState, intents: NudgeIntents, cardEdge: Edge,

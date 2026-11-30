@@ -31,7 +31,7 @@ enum Scene: String, CaseIterable, Identifiable {
     case pillMixed, pillFresh, pillAmber, pillRed, pillTeam, pillOffHours, pillStale, pillAuthError, pillAllClear,
          pillCheck, pillDimmed, pillLoading, pillExpanded, pillExpandedBottom, pillExpandedSnoozed, pillExpandedNotice
     case dropdown, dropdownSnoozed, dropdownEmpty, dropdownLoading, dropdownAuthError, dropdownNotice, dropdownGrouped, dropdownUpdate,
-         dropdownUpdateInstalling, updateFlow
+         dropdownUpdateInstalling, updateFlow, updateSkip
     case rowRest, rowHovered, rowHoveredRed, rowHoveredAmber, rowHoveredTeam, hoverCards, hoverCardPopover,
          workTimePopover, snoozeMenu
     case settingsGeneral, settingsGeneralUpdate, settingsList, settingsNotifications, settingsActions, settingsAbout
@@ -70,6 +70,7 @@ enum Scene: String, CaseIterable, Identifiable {
             CGSize(width: 460, height: 660)
         case .rowRest, .rowHovered, .rowHoveredRed, .rowHoveredAmber, .rowHoveredTeam: CGSize(width: 500, height: 200)
         case .hoverCards: CGSize(width: 460, height: 440)
+        case .updateSkip: CGSize(width: 520, height: 230)
         case .hoverCardPopover: CGSize(width: 500, height: 680)
         case .workTimePopover, .snoozeMenu: CGSize(width: 440, height: 360)
         case _ where isSettings: CGSize(width: 1180, height: 820)
@@ -92,6 +93,7 @@ struct GalleryView: View {
     @State private var state = NudgeState.sample(.mixed)
     @State private var cardRow = SampleRows.longBranch(now: .now, tier: .fresh)
     @State private var cardOpen = true
+    @State private var skipShown = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -113,6 +115,7 @@ struct GalleryView: View {
             if scene == .newRequest { return await replayNewRequest() }
             if scene == .hoverCardPopover { return await reopenGrownCard() }
             if scene == .updateFlow { return await replayUpdate() }
+            if scene == .updateSkip { return await replaySkip() }
             guard scene.isMorph else { return }
             let slow = ProcessInfo.processInfo.arguments.contains("-slow")
             while !Task.isCancelled {
@@ -176,6 +179,18 @@ struct GalleryView: View {
         }
     }
 
+    /// The banner's hover: Skip slides out from behind Update ("SHOWN"), then tucks back.
+    private func replaySkip() async {
+        while !Task.isCancelled {
+            skipShown = false
+            try? await Task.sleep(for: .milliseconds(1400))
+            skipShown = true
+            print("SHOWN")
+            fflush(stdout)
+            try? await Task.sleep(for: .milliseconds(1800))
+        }
+    }
+
     /// Two requests wait; a third arrives (printing "NEW", the capture's time zero), a reminder follows 3s later
     /// ("REMIND"), then it's opened and the round restarts.
     private func replayNewRequest() async {
@@ -228,6 +243,8 @@ struct GalleryView: View {
             // Centred, so the card fits whichever way the popover opens.
             glassPanel { GalleryViews.row(cardRow, state: state, intents: intents, cardEdge: .bottom, cardOpen: cardOpen) }
                 .frame(maxHeight: .infinity)
+        case .updateSkip:
+            glassPanel { GalleryViews.updateBanner(version: "0.5.0", compact: true, skipShown: skipShown) }
         case .workTimePopover:
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
@@ -286,6 +303,7 @@ struct GalleryView: View {
         intents.installUpdate = {
             if case let .available(version) = state.updates?.phase { state.updates?.phase = .installing(version: version) }
         }
+        intents.skipUpdate = { state.updates?.phase = .idle }
         intents.setChecksForUpdatesAutomatically = { state.updates?.checksAutomatically = $0 }
         return intents
     }

@@ -349,6 +349,8 @@ public struct NudgeIntents {
     public var checkForUpdates: @MainActor () -> Void = {}
     /// Opens the updater's own install prompt for the update `checkForUpdates` found.
     public var installUpdate: @MainActor () -> Void = {}
+    /// Skips the available version, as Sparkle's own Skip This Version does.
+    public var skipUpdate: @MainActor () -> Void = {}
     public var setChecksForUpdatesAutomatically: @MainActor (Bool) -> Void = { _ in }
 
     public init(open: @escaping @MainActor (PRRow) -> Void = { _ in },

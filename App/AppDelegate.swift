@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intents.dismissPill = { [weak self] in self?.pill.dismiss() }
         intents.checkForUpdates = { [updater] in updater?.checkForUpdateInformation() }
         intents.installUpdate = { [updater] in updater?.checkForUpdates() }
+        intents.skipUpdate = { [updater] in updater?.skipAvailableUpdate() }
         intents.setChecksForUpdatesAutomatically = { [updater] in updater?.setChecksAutomatically($0) }
 
         notifications.connect(engine: engine, intents: intents)

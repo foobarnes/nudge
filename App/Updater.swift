@@ -8,6 +8,8 @@ import Sparkle
 final class Updater: NSObject, SPUUpdaterDelegate {
     private var controller: SPUStandardUpdaterController?
     private let state: NudgeState
+    /// The update the last check found, for the banner's Skip.
+    private var availableItem: SUAppcastItem?
 
     init(state: NudgeState) {
         self.state = state
@@ -37,6 +39,22 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         updater.checkForUpdateInformation()
     }
 
+    /// The banner's Skip. Sparkle has no public call for this, so it records the skip the way its own Skip This
+    /// Version button does (`SPUSkippedUpdate`), under the same user-defaults keys it reads back before every
+    /// background check. The keys have been stable since Sparkle 1.
+    func skipAvailableUpdate() {
+        guard let item = availableItem else { return }
+        let defaults = UserDefaults.standard
+        if item.isMajorUpgrade, let major = item.minimumAutoupdateVersion {
+            defaults.set(major, forKey: "SUSkippedMajorVersion")
+            defaults.set(item.versionString, forKey: "SUSkippedMajorSubreleaseVersion")
+        } else {
+            defaults.set(item.versionString, forKey: "SUSkippedVersion")
+        }
+        availableItem = nil
+        state.updates?.phase = .idle
+    }
+
     func setChecksAutomatically(_ on: Bool) {
         controller?.updater.automaticallyChecksForUpdates = on
         state.updates?.checksAutomatically = on
@@ -54,7 +72,10 @@ final class Updater: NSObject, SPUUpdaterDelegate {
 
     nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         let version = item.displayVersionString
-        MainActor.assumeIsolated { state.updates?.phase = .available(version: version) }
+        MainActor.assumeIsolated {
+            availableItem = item
+            state.updates?.phase = .available(version: version)
+        }
     }
 
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {

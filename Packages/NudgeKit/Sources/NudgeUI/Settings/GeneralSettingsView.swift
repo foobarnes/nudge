@@ -23,7 +23,7 @@ struct GeneralSettingsView: View {
                 SettingsHeader(title: "General", subtitle: "Where timers show, when the work clock runs, and how urgency escalates.")
 
                 if let offer = state.updates?.offer {
-                    UpdateBanner(offer: offer, install: intents.installUpdate)
+                    UpdateBanner(offer: offer, install: intents.installUpdate, skip: intents.skipUpdate)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
