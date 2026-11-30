@@ -67,6 +67,8 @@ struct AboutSettingsView: View {
             Button("Update", action: intents.installUpdate).buttonStyle(SettingsButtonStyle(prominent: true))
         case .failed:
             Button("Try Again", action: intents.checkForUpdates).buttonStyle(SettingsButtonStyle())
+        case .installing:
+            Button("Update", action: {}).buttonStyle(SettingsButtonStyle(prominent: true)).disabled(true).opacity(0.5)
         default:
             Button("Check for Updates", action: intents.checkForUpdates)
                 .buttonStyle(SettingsButtonStyle())
@@ -94,6 +96,9 @@ private struct UpdateLine: View {
             case let .available(version):
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Tokens.Palette.tokenText)
                 Text("Version \(version) is available").foregroundStyle(Tokens.Palette.settingsText)
+            case let .installing(version):
+                ProgressView().controlSize(.mini)
+                Text("Installing version \(version)…").foregroundStyle(Tokens.Palette.settingsText)
             case let .failed(message):
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tokens.Tier.text(.amber))
                 Text(message).lineLimit(1).truncationMode(.tail)

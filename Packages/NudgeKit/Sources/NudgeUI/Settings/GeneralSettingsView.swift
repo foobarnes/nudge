@@ -22,6 +22,11 @@ struct GeneralSettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsHeader(title: "General", subtitle: "Where timers show, when the work clock runs, and how urgency escalates.")
 
+                if let offer = state.updates?.offer {
+                    UpdateBanner(offer: offer, install: intents.installUpdate, skip: intents.skipUpdate)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
                 SettingsCard {
                     SettingsRow(title: "Show timers", note: settings.displayMode.hint) {
                         Segmented(segments: [
@@ -112,6 +117,7 @@ struct GeneralSettingsView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .motion(Motion.crossfade, value: state.updates?.offer == nil)
         .onAppear { syncThresholdText() }
         .onChange(of: settings.thresholds) { syncThresholdText() }
     }
