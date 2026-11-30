@@ -28,6 +28,10 @@ public enum NotifyLevel: String, Codable, CaseIterable, Sendable { case notify, 
 
 public enum DisplayMode: String, Codable, CaseIterable, Sendable { case menuBarOnly, widgetAlways, auto }
 
+/// How the glanceable durations (the collapsed widget timer, a row's work time) read: "2h 48m" or "2h".
+/// Hover cards, popovers, and the live clocks stay exact either way.
+public enum DurationStyle: String, Codable, CaseIterable, Sendable { case exact, rounded }
+
 public enum TerminalApp: String, Codable, CaseIterable, Sendable {
     case ghostty, cmux, orca, iterm, warp, wezterm, kitty, alacritty, terminal
 
@@ -188,6 +192,7 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
     public var showWorkTime = true
     /// Faint amber or red fill behind urgent rows. Off by default: the timer color already carries the tier.
     public var tintUrgentRows = false
+    public var durationStyle: DurationStyle = .exact
     public init() {}
 
     /// Missing keys take their defaults, so settings saved before a field existed still load.
@@ -219,6 +224,7 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
         showDiffBar = try value(.showDiffBar, d.showDiffBar)
         showWorkTime = try value(.showWorkTime, d.showWorkTime)
         tintUrgentRows = try value(.tintUrgentRows, d.tintUrgentRows)
+        durationStyle = (try? c.decodeIfPresent(DurationStyle.self, forKey: .durationStyle)) ?? d.durationStyle
     }
 }
 

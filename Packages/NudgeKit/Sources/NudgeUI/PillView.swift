@@ -197,8 +197,8 @@ public struct PillView: View {
                 .background(isNew ? Tokens.Palette.accent : Tokens.Palette.fill, in: Capsule())
                 .motion(Motion.tint, value: isNew)
             Text("·").font(Tokens.Typo.pillLabel).foregroundStyle(Tokens.Palette.secondary)
-            TimerText(since: oldest.pr.waitingSince, tier: oldest.tier, font: Tokens.Typo.pillTimer, tracking: -0.42,
-                      greyed: stale)
+            TimerText(since: oldest.pr.waitingSince, tier: oldest.tier, style: state.settings.durationStyle,
+                      font: Tokens.Typo.pillTimer, tracking: -0.42, greyed: stale)
             if state.isOffHours {
                 MoonChip().transition(.move(edge: .leading).combined(with: .opacity))
             }

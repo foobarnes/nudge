@@ -43,6 +43,20 @@ struct ListSettingsView: View {
             }
 
             SettingsCard {
+                SettingsRow(title: "Time format", note: "Hover any time for the exact value.") {
+                    Segmented(segments: [
+                        .init(option: DurationStyle.exact, title: "Exact"),
+                        .init(option: .rounded, title: "Rounded"),
+                    ], selection: intents.setting(\.durationStyle, from: state),
+                    trackFill: .black.opacity(0.28), selectedFill: .white.opacity(0.18),
+                    text: Tokens.Palette.settingsLabel, selectedText: .white, height: 28)
+                    .frame(width: GeneralSettingsView.menuWidth)
+                }
+                DurationStylePreview(style: state.settings.durationStyle)
+                    .padding(.bottom, 6)
+            }
+
+            SettingsCard {
                 rowDetail("Show PR number", note: "#6903 before the title. The hover card always shows it.", \.showPRNumber)
                 Divider().overlay(.white.opacity(0.07))
                 rowDetail("Show file count", note: "“12 files” before the line counts. The hover card always shows it.", \.showFileCount)
@@ -61,6 +75,44 @@ struct ListSettingsView: View {
             Toggle(title, isOn: intents.setting(key, from: state))
                 .labelsHidden().toggleStyle(SettingsSwitchStyle())
         }
+    }
+}
+
+/// The collapsed widget's timer for a request waiting 1d 11h 12m ("1d 11h" or "35h"), changing as the setting does.
+/// Rows aren't sampled here: the list preview beside the settings already draws their work time. Hovering shows the
+/// exact value, the live clock the real widget opens to.
+private struct DurationStylePreview: View {
+    let style: DurationStyle
+    private static let waiting: TimeInterval = 126_720   // 1d 11h 12m
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Widget").font(Tokens.Typo.caption).foregroundStyle(Tokens.Palette.settingsSecondary)
+            HStack(spacing: 8) {
+                TierDot(tier: .red, isTeam: false)
+                // The hidden exact text holds the wider width, so the box doesn't resize as the setting flips.
+                ZStack(alignment: .leading) {
+                    timer(.exact).hidden()
+                    timer(style)
+                }
+            }
+            .frame(height: 28, alignment: .leading)
+            .contentShape(Rectangle())
+            .tooltip("Waiting \(DurationFormat.clock(Self.waiting))")
+        }
+        .contentTransition(.numericText())
+        .motion(Motion.roll, value: style)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .fixedSize()
+        .background(Tokens.Palette.settingsField, in: RoundedRectangle(cornerRadius: Tokens.Radius.settingsField, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(style == .rounded ? "Example widget timer: 35 hours" : "Example widget timer: 1 day 11 hours")
+    }
+
+    private func timer(_ style: DurationStyle) -> some View {
+        Text(verbatim: DurationFormat.string(Self.waiting, style))
+            .font(Tokens.Typo.pillTimer).monospacedDigit().tracking(-0.42)
+            .foregroundStyle(Tokens.Tier.text(.red))
     }
 }
 

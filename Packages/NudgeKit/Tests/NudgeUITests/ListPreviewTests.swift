@@ -56,6 +56,7 @@ enum SettingsCoverage {
         "showDiffBar": { $0.showDiffBar.toggle() },
         "showWorkTime": { $0.showWorkTime.toggle() },
         "tintUrgentRows": { $0.tintUrgentRows.toggle() },
+        "durationStyle": { $0.durationStyle = .rounded },
     ]
 
     /// Settings the preview doesn't show: other tabs, or only on hover (snooze label, actions).

@@ -131,18 +131,21 @@ import Testing
         var settings = NudgeSettings()
         settings.showPRNumber = true
         settings.tintUrgentRows = true
+        settings.durationStyle = .rounded
         Store(defaults: defaults).save(settings)
         let loaded = Store(defaults: defaults).loadSettings()
         #expect(loaded.showPRNumber)
         #expect(loaded.tintUrgentRows)
+        #expect(loaded.durationStyle == .rounded)
         #expect(!loaded.showFileCount)
     }
 
     @Test func unknownSortFromANewerBuildFallsBack() {
-        defaults.set(Data(#"{"launchAtLogin":true,"sortBy":"byMood","groupBy":"repository"}"#.utf8), forKey: "settings")
+        defaults.set(Data(#"{"launchAtLogin":true,"sortBy":"byMood","groupBy":"repository","durationStyle":"fuzzy"}"#.utf8), forKey: "settings")
         let loaded = Store(defaults: defaults).loadSettings()
         #expect(loaded.launchAtLogin)
         #expect(loaded.sortBy == .longestWaiting)
+        #expect(loaded.durationStyle == .exact)
         #expect(loaded.groupBy == .repository)
     }
 
