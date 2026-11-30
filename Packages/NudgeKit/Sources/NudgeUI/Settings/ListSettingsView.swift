@@ -64,13 +64,16 @@ struct ListSettingsView: View {
 }
 
 /// The two places the time format applies, with sample times that change as the setting does: the collapsed widget
-/// waiting 1d 11h 12m ("1d 11h" or "35h") and a row's 9h 12m of work time ("9h 12m" or "9h").
+/// waiting 1d 11h 12m ("1d 11h" or "35h") and a row's 9h 12m of work time ("9h 12m" or "9h"). Hovering either shows
+/// the exact value the real one reveals: the live clock the widget opens to, and the hover card's work time.
 private struct DurationStylePreview: View {
     let style: DurationStyle
+    private static let waiting: TimeInterval = 126_720   // 1d 11h 12m
+    private static let work: TimeInterval = 33_120       // 9h 12m
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 28) {
-            sample("Widget") {
+            sample("Widget", exact: "Waiting \(DurationFormat.clock(Self.waiting))") {
                 HStack(spacing: 8) {
                     TierDot(tier: .red, isTeam: false)
                     // The hidden exact text holds the wider width, so the box doesn't resize as the setting flips.
@@ -80,10 +83,10 @@ private struct DurationStylePreview: View {
                     }
                 }
             }
-            sample("Row") {
+            sample("Row", exact: "\(DurationFormat.compact(Self.work)) of work time") {
                 ZStack(alignment: .leading) {
-                    WorkChip(seconds: 33_120, tier: .red, plain: true).hidden()
-                    WorkChip(seconds: 33_120, tier: .red, plain: true, style: style)
+                    WorkChip(seconds: Self.work, tier: .red, plain: true).hidden()
+                    WorkChip(seconds: Self.work, tier: .red, plain: true, style: style)
                 }
             }
         }
@@ -97,15 +100,17 @@ private struct DurationStylePreview: View {
     }
 
     private func timer(_ style: DurationStyle) -> some View {
-        Text(verbatim: DurationFormat.string(126_720, style))
+        Text(verbatim: DurationFormat.string(Self.waiting, style))
             .font(Tokens.Typo.pillTimer).monospacedDigit().tracking(-0.42)
             .foregroundStyle(Tokens.Tier.text(.red))
     }
 
-    private func sample(_ caption: String, @ViewBuilder _ content: () -> some View) -> some View {
+    private func sample(_ caption: String, exact: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(caption).font(Tokens.Typo.caption).foregroundStyle(Tokens.Palette.settingsSecondary)
             content().frame(height: 28, alignment: .leading)
+                .contentShape(Rectangle())
+                .tooltip(exact)
         }
     }
 }
