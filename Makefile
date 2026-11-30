@@ -44,7 +44,8 @@ run: ## Build and run this worktree's dev app in the foreground, with LABEL="...
 	{ "$(DEV_APP)/Contents/MacOS/$(DEV_PROCESS)" $${label:+-NudgeLabel "$$label"} $(ARGS) || true; }
 
 stop: ## Quit this worktree's dev build (never other worktrees' or the installed release)
-	@pkill -f "$(DEV_APP)/Contents/MacOS/" && echo "Stopped the $(INSTANCE) dev build" || true
+	@# Anchored: a running `make run` shell has the app's path in its command line too, and must not match.
+	@pkill -f "^$(DEV_APP)/Contents/MacOS/" && echo "Stopped the $(INSTANCE) dev build" || true
 
 stop-all: ## Quit every running dev build, from any worktree (never the installed release)
 	@pkill -x "$(DEV_PROCESS)" && echo "Stopped running dev builds" || true
