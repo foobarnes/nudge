@@ -21,14 +21,15 @@ private struct TooltipModifier: ViewModifier {
     @State private var shown = false
 
     func body(content: Content) -> some View {
-        content
+        let bubble = shown && hovering ? TooltipBubble(text: text, shortcut: shortcut) : nil
+        return content
             .onHover { hovering = $0 }
             .task(id: hovering) {
                 guard hovering else { shown = false; return }
                 try? await Task.sleep(for: Self.delay)
                 if !Task.isCancelled { shown = true }
             }
-            .background(TooltipAnchor(shown: $shown, bubble: TooltipBubble(text: text, shortcut: shortcut)))
+            .background(TooltipAnchor(hovering: $hovering, bubble: bubble))
     }
 }
 
@@ -54,25 +55,42 @@ struct TooltipBubble: View {
 private struct TooltipAnchor: NSViewRepresentable {
     static let gap: CGFloat = 4
 
-    @Binding var shown: Bool
-    let bubble: TooltipBubble
+    @Binding var hovering: Bool
+    let bubble: TooltipBubble?
 
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context: Context) {
         let c = context.coordinator
-        c.onClick = { shown = false }
-        if shown { c.show(bubble, below: view) } else { c.hide() }
+        // Cancel the pending delay too, so a quick click or the start of a drag cannot leave a tooltip behind.
+        c.watchClicks(whileHovering: hovering) { hovering = false }
+        if let bubble { c.show(bubble, below: view) } else { c.hide() }
     }
 
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.hide() }
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.stopWatchingClicks()
+        coordinator.hide()
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     @MainActor final class Coordinator {
-        var onClick: () -> Void = {}
         private var window: NSPanel?
         private var clickMonitor: Any?
+
+        func watchClicks(whileHovering hovering: Bool, onClick: @escaping () -> Void) {
+            guard hovering else { stopWatchingClicks(); return }
+            guard clickMonitor == nil else { return }
+            clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+                onClick()
+                return event
+            }
+        }
+
+        func stopWatchingClicks() {
+            if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+            clickMonitor = nil
+        }
 
         func show(_ bubble: TooltipBubble, below anchor: NSView) {
             guard let parent = anchor.window, parent.isVisible, let screen = parent.screen else { return }
@@ -95,17 +113,9 @@ private struct TooltipAnchor: NSViewRepresentable {
                 parent.addChildWindow(panel, ordered: .above)
                 NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 }
             }
-            if clickMonitor == nil {
-                clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                    self?.onClick()
-                    return event
-                }
-            }
         }
 
         func hide() {
-            if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-            clickMonitor = nil
             guard let window else { return }
             window.parent?.removeChildWindow(window)
             window.orderOut(nil)
