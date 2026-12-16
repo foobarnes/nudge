@@ -40,7 +40,7 @@ struct ListPreviewPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             ListPreview(settings: settings)
                 .padding(8)
-                .frame(width: Tokens.Size.panelWidth)
+                .frame(width: Tokens.Size.dropdownWidth)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Tokens.Palette.text)
                 .glassEffect(.regular, in: .rect(cornerRadius: Tokens.Radius.dropdown, style: .continuous))
@@ -52,7 +52,7 @@ struct ListPreviewPanel: View {
                 .font(Tokens.Typo.rowSubtitle)
                 .foregroundStyle(Tokens.Palette.settingsSecondary)
                 .padding(.horizontal, 4)
-                .frame(width: Tokens.Size.panelWidth, alignment: .leading)
+                .frame(width: Tokens.Size.dropdownWidth, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
         }

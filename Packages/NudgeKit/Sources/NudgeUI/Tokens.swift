@@ -13,7 +13,6 @@ enum Tokens {
         static let fill = dynamic(light: .black, 0.05, dark: .white, 0.08)
         static let fillHover = dynamic(light: .black, 0.09, dark: .white, 0.14)
         static let fillStrong = dynamic(light: .black, 0.12, dark: .white, 0.18)
-        static let segmentOn = dynamic(light: .white, 1, dark: .white, 0.2)
         /// Brand violet, for fills under white text (4.6:1). Stays put in dark mode: the lighter #8F7BFF would drop
         /// white text to 3.3:1. Not `Color.accentColor`, which follows the system accent unless it's Multicolor.
         static let accent = Color(hex: 0x7457FF)
@@ -136,12 +135,13 @@ enum Tokens {
     enum Size {
         static let pillHeight: CGFloat = 46
         static let panelWidth: CGFloat = 420   // room for the subtitle beside the 28pt action cluster
+        static let dropdownWidth: CGFloat = 392
         static let panelMaxHeight: CGFloat = 440
         static let dot: CGFloat = 11
         static let buttonHeight: CGFloat = 26
-        static let settingsSidebarWidth: CGFloat = 206
+        static let settingsSidebarWidth: CGFloat = 168
         static let settingsTopInset: CGFloat = 38
-        /// Height of every settings field, menu and button.
+        /// Height of settings fields and buttons.
         static let settingsControl: CGFloat = 36
     }
 

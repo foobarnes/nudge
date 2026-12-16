@@ -29,14 +29,7 @@ struct GeneralSettingsView: View {
 
                 SettingsCard {
                     SettingsRow(title: "Show timers", note: settings.displayMode.hint) {
-                        Segmented(segments: [
-                            .init(option: DisplayMode.menuBarOnly, title: "Menu bar"),
-                            .init(option: .widgetAlways, title: "Widget"),
-                            .init(option: .auto, title: "Auto"),
-                        ], selection: intents.setting(\.displayMode, from: state),
-                        trackFill: .black.opacity(0.28), selectedFill: .white.opacity(0.18),
-                        text: Tokens.Palette.settingsLabel, selectedText: .white, height: 28)
-                        .frame(width: 270)
+                        DisplayModePicker(state: state, intents: intents)
                     }
                     Divider().overlay(.white.opacity(0.07))
                     SettingsRow(title: "Launch at login") {
@@ -65,14 +58,9 @@ struct GeneralSettingsView: View {
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 12) {
                         SettingsLabel("Working hours")
-                        HStack(spacing: 20) {
-                            WeekdayPicker(selection: intents.setting(\.workHours.weekdays, from: state))
-                            HStack(spacing: 10) {
-                                MinutePicker(title: "Start", minute: intents.setting(\.workHours.startMinute, from: state))
-                                Text("to").font(Tokens.Typo.settingsBody).foregroundStyle(Tokens.Palette.settingsSecondary)
-                                MinutePicker(title: "End", minute: intents.setting(\.workHours.endMinute, from: state))
-                            }
-                            Spacer()
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 20) { weekdays; workTimes }
+                            VStack(alignment: .leading, spacing: 12) { weekdays; workTimes }
                         }
                         ValidationNote(text: hoursProblem)
                         Text("Work time only counts inside these hours. Tier colors and reminders pause outside them.")
@@ -98,20 +86,18 @@ struct GeneralSettingsView: View {
 
                 SettingsCard {
                     SettingsRow(title: "Default snooze", note: "What one click on Snooze does. The ⌄ menu always offers every option.") {
-                        SettingsMenu(title: "Default snooze", selection: intents.setting(\.defaultSnooze, from: state), options: [
+                        SelectionPicker(title: "Default snooze", selection: intents.setting(\.defaultSnooze, from: state), options: [
                             (SnoozeOption.minutes(15), "15 minutes"),
                             (.minutes(60), "1 hour"),
                             (.minutes(180), "3 hours"),
                             (.untilTomorrow, "Until tomorrow"),
                             (.untilNextWorkDay, "Until next work day"),
                         ])
-                        .frame(width: Self.menuWidth)
                     }
                     Divider().overlay(.white.opacity(0.07))
                     SettingsRow(title: "Terminal app", note: "Terminal actions open here. Lists the supported terminals you have installed. Terminal.app needs Automation permission.") {
-                        SettingsMenu(title: "Terminal app", selection: intents.setting(\.terminalApp, from: state),
+                        SelectionPicker(title: "Terminal app", selection: intents.setting(\.terminalApp, from: state),
                                      options: installedTerminals.map { ($0, $0.title) })
-                        .frame(width: Self.menuWidth)
                     }
                 }
             }
@@ -122,8 +108,18 @@ struct GeneralSettingsView: View {
         .onChange(of: settings.thresholds) { syncThresholdText() }
     }
 
-    /// Matches the "Show timers" segmented control so every trailing control in the tab shares one width.
-    static let menuWidth: CGFloat = 270
+    private var weekdays: some View {
+        WeekdayPicker(selection: intents.setting(\.workHours.weekdays, from: state))
+    }
+
+    private var workTimes: some View {
+        HStack(spacing: 10) {
+            MinutePicker(title: "Start", minute: intents.setting(\.workHours.startMinute, from: state))
+            Text("to").font(Tokens.Typo.settingsBody).foregroundStyle(Tokens.Palette.settingsSecondary)
+            MinutePicker(title: "End", minute: intents.setting(\.workHours.endMinute, from: state))
+        }
+        .fixedSize()
+    }
 
     private var hoursProblem: String? {
         if settings.workHours.weekdays.isEmpty { return "With no working days, tiers never escalate and “next work day” snoozes are off." }

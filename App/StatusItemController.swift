@@ -1,5 +1,6 @@
 import AppKit
 import NudgeCore
+import NudgeUI
 
 /// Menu bar glyph + waiting count. Left-click toggles the dropdown; right-click / control-click shows a menu. The open state is drawn by the dropdown itself,
 /// not `button.highlight`, which regresses on macOS 27.
@@ -85,8 +86,8 @@ final class StatusItemController {
             menu.addItem(show)
         }
         let modes = NSMenu()
-        for (mode, title) in [(DisplayMode.menuBarOnly, "Menu Bar Only"), (.widgetAlways, "Widget"), (.auto, "Auto")] {
-            let item = MenuAction(title) { [intents] in intents.updateSettings { $0.displayMode = mode } }
+        for mode in DisplayMode.allCases {
+            let item = MenuAction(mode.title) { [intents] in intents.updateSettings { $0.displayMode = mode } }
             item.state = state.settings.displayMode == mode ? .on : .off
             modes.addItem(item)
         }

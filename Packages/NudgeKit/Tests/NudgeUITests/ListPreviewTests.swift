@@ -73,7 +73,7 @@ enum SettingsCoverage {
 @Suite(.serialized)
 struct ListPreviewTests {
     /// The dropdown's list width: the panel less its 8pt padding on each side.
-    static let width = Tokens.Size.panelWidth - 16
+    static let width = Tokens.Size.dropdownWidth - 16
     /// Built once per test, so every render in a test shows the same timers.
     let rows = SampleRows.all(now: .now)
 

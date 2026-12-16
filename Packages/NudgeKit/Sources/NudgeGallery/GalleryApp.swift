@@ -74,8 +74,8 @@ enum Scene: String, CaseIterable, Identifiable {
         case .updateSkip: CGSize(width: 520, height: 230)
         case .hoverCardPopover: CGSize(width: 500, height: 680)
         case .workTimePopover, .snoozeMenu: CGSize(width: 440, height: 360)
-        case .settingsListNarrow: CGSize(width: 1020, height: 820)
-        case _ where isSettings: CGSize(width: 1180, height: 820)
+        case .settingsListNarrow: CGSize(width: 808, height: 728)
+        case _ where isSettings: CGSize(width: 984, height: 728)
         default: CGSize(width: 420, height: 180)
         }
     }
@@ -253,7 +253,7 @@ struct GalleryView: View {
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
         case .settingsListNarrow:
             // The window's minimum width: the List preview moves above the settings.
-            SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 960).padding(24)
+            SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 760).padding(24)
         case .settingsGeneral, .settingsGeneralUpdate, .settingsList, .settingsListBusy, .settingsNotifications,
              .settingsActions, .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
              .settingsAboutFailed:
