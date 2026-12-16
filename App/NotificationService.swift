@@ -21,6 +21,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     private var engine: NudgeEngine?
     private var intents = NudgeIntents()
+    private var reviewCleanup: Task<Void, Never>?
 
     init(state: NudgeState) {
         self.state = state
@@ -70,6 +71,29 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         content.userInfo = info
         // Identifier = request key, so a repeat post replaces the banner instead of stacking.
         center.add(UNNotificationRequest(identifier: planned.id, content: content, trigger: nil))
+    }
+
+    func reconcileReviewNotifications(with snapshot: SyncSnapshot) {
+        reviewCleanup?.cancel()
+        reviewCleanup = nil
+        guard snapshot.isComplete else { return }
+
+        let waiting = Set(snapshot.prs.map { $0.url.absoluteString })
+        reviewCleanup = Task {
+            let delivered = await center.deliveredNotifications()
+            guard !Task.isCancelled else { return }
+
+            let ids = delivered.compactMap { notification -> String? in
+                let content = notification.request.content
+                guard content.categoryIdentifier == Self.reviewCategory,
+                      let url = content.userInfo[Self.urlKey] as? String,
+                      !waiting.contains(url) else { return nil }
+                return notification.request.identifier
+            }
+            if !ids.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: ids)
+            }
+        }
     }
 
     /// Whether request banners play their own sound (authorized, sounds allowed), so other cues can stay quiet.

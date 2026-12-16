@@ -13,6 +13,7 @@ final class NudgeController: NudgeEngine {
 
     let state: NudgeState
     var onNotify: ((PlannedNotification) -> Void)?
+    var onSnapshot: ((SyncSnapshot) -> Void)?
 
     private let store: Store
     private let source: Source
@@ -118,6 +119,7 @@ final class NudgeController: NudgeEngine {
             saveRequests()
             post(banners)
             tick()
+            onSnapshot?(result.snapshot)
         case let .failed(error):
             state.status = .stale(lastSync: lastSync, problem: error.problem)
             if error == .notLoggedIn, !problemNotified {
