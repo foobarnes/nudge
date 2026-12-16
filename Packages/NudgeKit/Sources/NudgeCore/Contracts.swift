@@ -448,6 +448,8 @@ public struct ActionTemplateError: Error, Hashable, Sendable {
 public protocol NudgeEngine: AnyObject {
     /// Called for every banner the planner decides to post.
     var onNotify: ((PlannedNotification) -> Void)? { get set }
+    /// Called after every successful sync is applied, including incomplete snapshots.
+    var onSnapshot: ((SyncSnapshot) -> Void)? { get set }
     func start()
     func stop()
     func syncNow()

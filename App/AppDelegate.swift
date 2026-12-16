@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         notifications.connect(engine: engine, intents: intents)
         engine.onNotify = { [notifications] in notifications?.post($0) }
+        engine.onSnapshot = { [notifications] in notifications?.reconcileReviewNotifications(with: $0) }
 
         dropdown = DropdownPanel(state: state, intents: intents)
         pill = PillController(state: state, intents: intents) { [weak self] in self?.statusItem.screen }
