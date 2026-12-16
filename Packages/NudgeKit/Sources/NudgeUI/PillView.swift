@@ -230,11 +230,18 @@ public struct PillView: View {
     }
 
     private var checkCapsule: some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: 15, weight: .heavy))
-            .foregroundStyle(Tokens.Palette.check)
-            .frame(width: 38, height: 38)
-            .accessibilityLabel("Nothing waiting")
+        let message = "No PRs to review"
+        return Button(action: intents.openDropdown) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundStyle(Tokens.Palette.check)
+                .frame(width: 38, height: 38)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .tooltip(message)
+        .accessibilityLabel(message)
+        .accessibilityHint("Opens the menu bar list")
     }
 
     private func capsule<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
