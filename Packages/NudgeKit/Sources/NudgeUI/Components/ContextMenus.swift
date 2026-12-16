@@ -77,10 +77,10 @@ struct PillContextMenu: View {
         Divider()
         Button { intents.dismissPill() } label: { Label("Hide Pill Until Next Request", systemImage: "eye.slash") }
         Menu {
-            ForEach([DisplayMode.menuBarOnly, .widgetAlways, .auto], id: \.self) { mode in
+            ForEach(DisplayMode.allCases, id: \.self) { mode in
                 Toggle(isOn: Binding(get: { state.settings.displayMode == mode },
                                      set: { _ in intents.updateSettings { $0.displayMode = mode } })) {
-                    Text(mode == .menuBarOnly ? "Menu Bar Only" : mode.title)
+                    Text(mode.title)
                 }
             }
         } label: {

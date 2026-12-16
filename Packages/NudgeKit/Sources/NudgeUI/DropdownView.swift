@@ -15,11 +15,6 @@ public struct DropdownView: View {
         self.intents = intents
     }
 
-    private var displayMode: Binding<DisplayMode> {
-        Binding(get: { state.settings.displayMode },
-                set: { mode in intents.updateSettings { $0.displayMode = mode } })
-    }
-
     public var body: some View {
         VStack(spacing: 2) {
             header
@@ -36,7 +31,7 @@ public struct DropdownView: View {
             displayModeSection
         }
         .padding(8)
-        .frame(width: Tokens.Size.panelWidth)
+        .frame(width: Tokens.Size.dropdownWidth)
         .frame(maxHeight: Tokens.Size.panelMaxHeight + 200)
         .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(Tokens.Palette.text)
@@ -176,15 +171,10 @@ public struct DropdownView: View {
             HStack(spacing: 8) {
                 MenuIcon(symbol: "timer")
                 Text("Show timers").font(Tokens.Typo.menuItem).foregroundStyle(Tokens.Palette.secondary)
+                    .accessibilityHidden(true)
                 Spacer(minLength: 12)
-                Segmented(segments: [
-                    .init(option: DisplayMode.menuBarOnly, title: "Menu bar"),
-                    .init(option: .widgetAlways, title: "Widget"),
-                    .init(option: .auto, title: "Auto"),
-                ], selection: displayMode, text: Tokens.Palette.secondary, height: 20)
-                .frame(width: 236)
-                .accessibilityLabel("Show timers")
-                .accessibilityHint(state.settings.displayMode.hint)
+                DisplayModePicker(state: state, intents: intents)
+                    .controlSize(.small)
             }
             .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 5)
             .help(state.settings.displayMode.hint)
@@ -292,23 +282,5 @@ private struct MenuDivider: View {
     var body: some View {
         Rectangle().fill(Tokens.Palette.hairline).frame(height: 1)
             .padding(.horizontal, 10).padding(.vertical, 4)
-    }
-}
-
-extension DisplayMode {
-    var title: String {
-        switch self {
-        case .menuBarOnly: "Menu bar"
-        case .widgetAlways: "Widget"
-        case .auto: "Auto"
-        }
-    }
-
-    var hint: String {
-        switch self {
-        case .menuBarOnly: "Timers live in the menu bar only."
-        case .widgetAlways: "The floating pill stays on screen, even when nothing is waiting."
-        case .auto: "Auto shows the floating pill while anything is waiting."
-        }
     }
 }

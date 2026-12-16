@@ -18,19 +18,22 @@ struct ActionsSettingsView: View {
                 Button("New action", action: addAction).buttonStyle(SettingsButtonStyle(prominent: true))
             }
             HStack(alignment: .top, spacing: 14) {
-                SettingsCard(padding: 6) { list }
-                    .frame(width: 260)
-                SettingsCard(padding: 18) {
-                    if let selected {
-                        ActionEditor(action: binding(for: selected), terminal: state.settings.terminalApp,
-                                     allowedSchemes: intents.setting(\.allowedURLSchemes, from: state),
-                                     delete: { remove(selected) })
-                    } else {
-                        Text("Add an action to run when you start a review.")
-                            .font(Tokens.Typo.settingsBody).foregroundStyle(Tokens.Palette.settingsSecondary)
+                ScrollView {
+                    SettingsCard(padding: 6) { list }
+                }
+                .frame(width: 224)
+                ScrollView {
+                    SettingsCard(padding: 16) {
+                        if let selected {
+                            ActionEditor(action: binding(for: selected), terminal: state.settings.terminalApp,
+                                         allowedSchemes: intents.setting(\.allowedURLSchemes, from: state),
+                                         delete: { remove(selected) })
+                        } else {
+                            Text("Add an action to run when you start a review.")
+                                .font(Tokens.Typo.settingsBody).foregroundStyle(Tokens.Palette.settingsSecondary)
+                        }
                     }
                 }
-                .frame(maxHeight: .infinity)
             }
         }
     }
@@ -105,7 +108,9 @@ private struct ActionCardRow: View {
                     SettingsChip(action.kind.title)
                     if action.repeatCount > 1 { SettingsChip("×\(action.repeatCount)") }
                 }
+                .fixedSize()
             }
+            .layoutPriority(1)
             Spacer(minLength: 4)
             if hovered {
                 VStack(spacing: 0) {
@@ -166,27 +171,21 @@ private struct ActionEditor: View {
     let delete: () -> Void
     @State private var schemesText = ""
 
-    private static let sideColumn: CGFloat = 300
     private static let tokens = ["{url}", "{repo}", "{owner}", "{name}", "{number}", "{branch}", "{title}"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // A fixed right column, so Symbol matches Name's width and both right-hand controls end flush with the editor.
             HStack(alignment: .top, spacing: 12) {
-                field("Name") { TextField("Name", text: $action.name).textFieldStyle(SettingsFieldStyle()) }
-                field("Runs as") {
-                    Segmented(segments: [
-                        .init(option: ReviewAction.Kind.terminal, title: "Terminal"),
-                        .init(option: .background, title: "Background"),
-                        .init(option: .openURL, title: "Open URL"),
-                    ], selection: $action.kind, trackFill: .black.opacity(0.28), selectedFill: .white.opacity(0.18),
-                    text: Tokens.Palette.settingsLabel, selectedText: .white, height: Tokens.Size.settingsControl)
+                VStack(spacing: 14) {
+                    field("Name") { TextField("Name", text: $action.name).textFieldStyle(SettingsFieldStyle()) }
+                    field("Symbol") { SymbolPicker(symbol: $action.symbol) }
                 }
-                .frame(width: Self.sideColumn)
-            }
-            HStack(alignment: .top, spacing: 12) {
-                field("Symbol") { SymbolPicker(symbol: $action.symbol) }
-                Group {
+                VStack(alignment: .leading, spacing: 14) {
+                    field("Runs as") {
+                        SelectionPicker(title: "Runs as", selection: $action.kind,
+                                        options: ReviewAction.Kind.allCases.map { ($0, $0.title) })
+                            .frame(height: Tokens.Size.settingsControl)
+                    }
                     if action.kind == .openURL {
                         field("Allowed URL schemes") {
                             TextField("https, diagram", text: $schemesText)
@@ -194,11 +193,10 @@ private struct ActionEditor: View {
                                 .onSubmit(commitSchemes)
                                 .onChange(of: schemesText) { commitSchemes() }
                         }
-                    } else {
-                        Color.clear.frame(height: 0)
+                    } else if action.kind == .terminal {
+                        field("Opens in") { SettingsChip(terminal.title) }
                     }
                 }
-                .frame(width: Self.sideColumn)
             }
             field(action.kind == .openURL ? "URL" : "Command") {
                 TemplateEditor(text: $action.template)
@@ -218,17 +216,8 @@ private struct ActionEditor: View {
                 Toggle("Run when I press Start", isOn: $action.runOnStart)
                     .toggleStyle(.checkbox)
                     .font(Tokens.Typo.settingsBody.weight(.semibold))
-                    .fixedSize()
-                Spacer()
-                if action.kind == .terminal {
-                    HStack(spacing: 6) {
-                        Text("Opens in").font(Tokens.Typo.settingsBody).foregroundStyle(Color(hex: 0xD6D6DB))
-                        SettingsChip(terminal.title)
-                    }
-                    .fixedSize()
-                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             preview
             HStack {
                 Spacer()

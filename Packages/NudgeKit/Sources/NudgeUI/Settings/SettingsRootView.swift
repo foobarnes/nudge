@@ -53,7 +53,7 @@ public struct SettingsRootView: View {
         .padding(12)
         // A fixed ideal size (fits the Actions editor) so the window, which follows this view's ideal size, stays put
         // across tabs instead of resizing mid-animation when a tab's content is larger.
-        .frame(minWidth: 960, idealWidth: 1120, minHeight: 620, idealHeight: 760)
+        .frame(minWidth: 760, idealWidth: 936, minHeight: 540, idealHeight: 680)
         .background {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
@@ -198,7 +198,7 @@ struct SettingsFieldStyle: TextFieldStyle {
 }
 
 extension View {
-    /// The dark inset well shared by every settings text field, menu and picker, so they line up at one height.
+    /// The dark inset well shared by settings text fields and the time picker.
     nonisolated func settingsFieldChrome() -> some View {
         foregroundStyle(.white)
             .padding(.horizontal, 12)
@@ -208,38 +208,6 @@ extension View {
                 RoundedRectangle(cornerRadius: Tokens.Radius.settingsField, style: .continuous)
                     .strokeBorder(Tokens.Palette.settingsFieldEdge, lineWidth: 0.5)
             }
-    }
-}
-
-/// A pop-up menu drawn in the settings field chrome, instead of the system pop-up button (which picks up the
-/// accent tint and its own bezel, and so never lines up with the fields around it).
-struct SettingsMenu<Value: Hashable>: View {
-    let title: String
-    @Binding var selection: Value
-    let options: [(value: Value, title: String)]
-
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.value) { option in
-                Toggle(option.title, isOn: Binding(get: { selection == option.value },
-                                                   set: { if $0 { selection = option.value } }))
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Text(options.first { $0.value == selection }?.title ?? "")
-                    .font(Tokens.Typo.settingsBody).lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Tokens.Palette.settingsSecondary)
-            }
-            .settingsFieldChrome()
-            .contentShape(Rectangle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .accessibilityLabel(title)
     }
 }
 
@@ -382,14 +350,5 @@ struct Avatar: View {
         let palette: [UInt32] = [0xE0662F, 0x2F9E6E, 0x5856D6, 0x0A66D8, 0xC2498F, 0x8E6B2C]
         let index = login.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % palette.count
         return Color(hex: palette[index])
-    }
-}
-
-extension NudgeIntents {
-    /// A binding that writes through `updateSettings`.
-    @MainActor
-    func setting<Value>(_ keyPath: WritableKeyPath<NudgeSettings, Value>, from state: NudgeState) -> Binding<Value> {
-        Binding(get: { state.settings[keyPath: keyPath] },
-                set: { value in updateSettings { $0[keyPath: keyPath] = value } })
     }
 }

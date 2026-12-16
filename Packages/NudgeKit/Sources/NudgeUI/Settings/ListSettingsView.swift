@@ -12,8 +12,8 @@ struct ListSettingsView: View {
                 SettingsHeader(title: "List", subtitle: "How requests are ordered and what each row shows.")
                 // Beside the settings when the window is wide enough for both; above them otherwise.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 20) {
-                        cards.frame(minWidth: 380, idealWidth: 380, maxWidth: .infinity)
+                    HStack(alignment: .top, spacing: 16) {
+                        cards.frame(minWidth: 300, idealWidth: 300, maxWidth: .infinity)
                         ListPreviewPanel(settings: state.settings)
                     }
                     VStack(alignment: .leading, spacing: 16) {
@@ -30,27 +30,20 @@ struct ListSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsCard {
                 SettingsRow(title: "Sort by", note: "Order of the request list. The menu bar and widget timers always show the longest wait.") {
-                    SettingsMenu(title: "Sort by", selection: intents.setting(\.sortBy, from: state),
+                    SelectionPicker(title: "Sort by", selection: intents.setting(\.sortBy, from: state),
                                  options: RowSort.allCases.map { ($0, $0.title) })
-                    .frame(width: GeneralSettingsView.menuWidth)
                 }
                 Divider().overlay(.white.opacity(0.07))
                 SettingsRow(title: "Group by", note: "Groups follow the sort: the group holding the first request comes first.") {
-                    SettingsMenu(title: "Group by", selection: intents.setting(\.groupBy, from: state),
+                    SelectionPicker(title: "Group by", selection: intents.setting(\.groupBy, from: state),
                                  options: RowGrouping.allCases.map { ($0, $0.title) })
-                    .frame(width: GeneralSettingsView.menuWidth)
                 }
             }
 
             SettingsCard {
                 SettingsRow(title: "Time format", note: "Hover any time for the exact value.") {
-                    Segmented(segments: [
-                        .init(option: DurationStyle.exact, title: "Exact"),
-                        .init(option: .rounded, title: "Rounded"),
-                    ], selection: intents.setting(\.durationStyle, from: state),
-                    trackFill: .black.opacity(0.28), selectedFill: .white.opacity(0.18),
-                    text: Tokens.Palette.settingsLabel, selectedText: .white, height: 28)
-                    .frame(width: GeneralSettingsView.menuWidth)
+                    SelectionPicker(title: "Time format", selection: intents.setting(\.durationStyle, from: state),
+                                    options: [(.exact, "Exact"), (.rounded, "Rounded")])
                 }
                 DurationStylePreview(style: state.settings.durationStyle)
                     .padding(.bottom, 6)

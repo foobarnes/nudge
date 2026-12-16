@@ -17,13 +17,16 @@ struct NotificationSettingsView: View {
                         OrgRulesCard(org: org, overrides: overrides(for: org.login), state: state, intents: intents)
                     }
                 }
-                HStack(spacing: 10) {
-                    TextField("owner/repo", text: $newRepo)
-                        .textFieldStyle(SettingsFieldStyle())
-                        .frame(width: 260)
-                        .onSubmit(addOverride)
-                        .accessibilityLabel("Add repo override")
-                    Button("Add repo override", action: addOverride).buttonStyle(SettingsButtonStyle())
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        TextField("owner/repo", text: $newRepo)
+                            .textFieldStyle(SettingsFieldStyle())
+                            .frame(maxWidth: 260)
+                            .onSubmit(addOverride)
+                            .accessibilityLabel("Add repo override")
+                        Button("Add repo override", action: addOverride).buttonStyle(SettingsButtonStyle())
+                            .fixedSize()
+                    }
                     ValidationNote(text: addProblem)
                 }
             }
@@ -101,7 +104,7 @@ struct OrgRulesCard: View {
                     Text(subtitle).font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
                 }
                 Spacer()
-                NotifyLevelPicker(level: orgLevel).accessibilityLabel(org.login)
+                NotifyLevelPicker(subject: org.login, level: orgLevel)
                 // Reserve the repo rows' remove-button slot so every picker in the card shares one right edge.
                 Color.clear.frame(width: Self.removeWidth, height: 1)
             }
@@ -114,7 +117,7 @@ struct OrgRulesCard: View {
                                 .foregroundStyle(Tokens.Palette.settingsSecondary)
                             Text(repo).font(Tokens.Typo.settingsBody.weight(.semibold))
                             Spacer()
-                            NotifyLevelPicker(level: repoLevel(repo)).accessibilityLabel(repo)
+                            NotifyLevelPicker(subject: repo, level: repoLevel(repo))
                             Button { intents.updateSettings { $0.repoRules[repo] = nil } } label: {
                                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(Tokens.Palette.settingsSecondary)
@@ -152,15 +155,12 @@ struct OrgRulesCard: View {
     }
 }
 
-struct NotifyLevelPicker: View {
+private struct NotifyLevelPicker: View {
+    let subject: String
     @Binding var level: NotifyLevel
 
     var body: some View {
-        Segmented(segments: [
-            .init(option: NotifyLevel.notify, title: "Notify", selectedFill: Tokens.Palette.accent),
-            .init(option: .silent, title: "Silent", selectedFill: .white.opacity(0.18)),
-            .init(option: .hidden, title: "Hidden", selectedFill: .white.opacity(0.1)),
-        ], selection: $level, trackFill: .black.opacity(0.28), text: Tokens.Palette.settingsLabel, selectedText: .white, height: 28)
-        .frame(width: 270)
+        SelectionPicker(title: "Notifications for \(subject)", selection: $level,
+                        options: [(.notify, "Notify"), (.silent, "Silent"), (.hidden, "Hidden")])
     }
 }
