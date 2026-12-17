@@ -90,7 +90,7 @@ struct IconButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: symbol) }
+        Button(action: action) { Glyph(name: symbol, size: 14) }
             .buttonStyle(IconButtonStyle(role: role, side: side))
             .focusable(false)
             .tooltip(label, shortcut: shortcut)

@@ -27,6 +27,14 @@ struct PreviewCase: Sendable, CustomTestStringConvertible {
             s.sortBy = .largestDiff
             RowSwitch.allCases.forEach { s[keyPath: $0.key] = true }
         }]
+        // Your PRs tracked: the mixed list, each placement, each detail, and each grouping inside its sections.
+        + [PreviewCase("tracking your PRs") { $0.trackAuthored = true }]
+        + SettingsCoverage.previewedWhileTracking.keys.sorted().map { name in
+            PreviewCase("tracking, \(name) changed") { $0.trackAuthored = true; SettingsCoverage.previewedWhileTracking[name]?(&$0) }
+        }
+        + RowGrouping.allCases.filter { $0 != .none }.map { g in
+            PreviewCase("tracking, grouped by \(g)") { $0.trackAuthored = true; $0.groupBy = g }
+        }
 }
 
 /// The five row switches on the List tab.
@@ -57,6 +65,14 @@ enum SettingsCoverage {
         "showWorkTime": { $0.showWorkTime.toggle() },
         "tintUrgentRows": { $0.tintUrgentRows.toggle() },
         "durationStyle": { $0.durationStyle = .rounded },
+        "trackAuthored": { $0.trackAuthored = true },
+    ]
+
+    /// Settings that only show once Track your PRs is on, each with a value other than its default.
+    static let previewedWhileTracking: [String: @Sendable (inout NudgeSettings) -> Void] = [
+        "placeAuthored": { $0.placeAuthored = .after },
+        "showWaitingOnOthers": { $0.showWaitingOnOthers = false },
+        "authoredDetail": { $0.authoredDetail = .age },
     ]
 
     /// Settings the preview doesn't show: other tabs, or only on hover (snooze label, actions).
@@ -64,8 +80,9 @@ enum SettingsCoverage {
         "displayMode", "launchAtLogin", "showInDock", "jiggleOnNewRequests", "soundOnNewRequests", "workHours",
         "thresholds", "terminalApp", "defaultSnooze", "lastCustomSnoozeText", "orgRules", "repoRules", "actions",
         "allowedURLSchemes",
-        // P1 persists these settings. Authored views and their preview coverage arrive in later phases.
-        "trackAuthored", "listOpensOn", "placeAuthored", "showWaitingOnOthers", "includeDrafts", "authoredDetail",
+        // The preview always shows All, and drafts are left out while rows are built, not while they are drawn.
+        "listOpensOn", "includeDrafts",
+        // Persisted by P1; their views and preview coverage arrive in later phases.
         "filters", "pillLayout", "menuBarCount", "authoredAlerts", "combineAuthoredUpdates", "authoredReminder",
         "allowMergeFromBanners", "authoredOrgRules", "authoredRepoRules",
     ]
@@ -80,9 +97,10 @@ struct ListPreviewTests {
     static let width = Tokens.Size.dropdownWidth - 16
     /// Built once per test, so every render in a test shows the same timers.
     let rows = SampleRows.all(now: .now)
+    let authored = SampleRows.authored(now: .now)
 
     private func preview(_ settings: NudgeSettings) -> Snapshot.Bitmap {
-        Snapshot.render(ListPreview(settings: settings, rows: rows, live: false), width: Self.width)
+        Snapshot.render(ListPreview(settings: settings, rows: rows, authored: authored, live: false), width: Self.width)
     }
 
     /// What the dropdown draws for the same requests and settings, built here rather than through `ListPreview`.
@@ -90,6 +108,9 @@ struct ListPreviewTests {
         let state = NudgeState()
         state.settings = settings
         state.rows = rows
+        // As `NudgeController` leaves it: no authored rows unless your PRs are tracked.
+        state.authoredRows = settings.trackAuthored ? authored : []
+        state.viewerLogin = SampleRows.viewer
         return Snapshot.render(RowList(state: state, intents: NudgeIntents(), live: false), width: Self.width)
     }
 
@@ -104,14 +125,45 @@ struct ListPreviewTests {
 
     @Test func everySettingIsSorted() {
         let fields = Set(Mirror(reflecting: NudgeSettings()).children.compactMap(\.label))
-        let sorted = Set(SettingsCoverage.previewed.keys).union(SettingsCoverage.notPreviewed)
+        let sorted = Set(SettingsCoverage.previewed.keys).union(SettingsCoverage.previewedWhileTracking.keys)
+            .union(SettingsCoverage.notPreviewed)
         let unsorted = fields.subtracting(sorted).sorted()
         #expect(unsorted.isEmpty, """
             New NudgeSettings field \(unsorted): add it to SettingsCoverage.previewed (with a non-default value) if \
             the request list draws it, otherwise to SettingsCoverage.notPreviewed.
             """)
         #expect(sorted.subtracting(fields).isEmpty, "SettingsCoverage names fields that no longer exist: \(sorted.subtracting(fields).sorted())")
-        #expect(Set(SettingsCoverage.previewed.keys).isDisjoint(with: SettingsCoverage.notPreviewed))
+        #expect(Set(SettingsCoverage.previewed.keys).union(SettingsCoverage.previewedWhileTracking.keys)
+            .isDisjoint(with: SettingsCoverage.notPreviewed))
+    }
+
+    /// The same check for the settings that need Track your PRs on to show.
+    @Test(arguments: SettingsCoverage.previewedWhileTracking.keys.sorted())
+    func eachTrackedSettingChangesThePreview(_ name: String) throws {
+        let change = try #require(SettingsCoverage.previewedWhileTracking[name])
+        var tracking = NudgeSettings()
+        tracking.trackAuthored = true
+        var changed = tracking
+        change(&changed)
+        let before = preview(tracking)
+        let after = preview(changed)
+        #expect(after != before, "\(name) changed nothing in the preview: \(after.write("tracked-\(name)"))")
+        #expect(after == dropdownList(changed), "with \(name) changed the preview no longer matches the dropdown list")
+        // With tracking off these settings must not reach a single pixel.
+        var untracked = NudgeSettings()
+        change(&untracked)
+        #expect(preview(untracked) == preview(NudgeSettings()), "\(name) changed the list with Track your PRs off")
+    }
+
+    /// Stale authored rows (tracking just turned off) never draw: the list is the review list alone.
+    @Test func trackingOffDrawsNoAuthoredRows() {
+        let state = NudgeState()
+        state.rows = rows
+        state.authoredRows = authored
+        state.viewerLogin = SampleRows.viewer
+        state.listFilter = .mine
+        let stale = Snapshot.render(RowList(state: state, intents: NudgeIntents(), live: false), width: Self.width)
+        #expect(stale == dropdownList(NudgeSettings()))
     }
 
     /// Fails for a List setting the preview can't show, such as one applied while building rows rather than drawing

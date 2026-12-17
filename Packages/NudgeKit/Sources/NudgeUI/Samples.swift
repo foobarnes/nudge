@@ -31,6 +31,9 @@ public enum SampleRows {
         ]
     }
 
+    /// The samples' signed-in user: the author of every authored sample, and the avatar that leads them under All.
+    public static let viewer = "octocat"
+
     /// The five authored rows shared by the list, menu bar, pill, and settings mockups.
     public static func authored(now: Date) -> [AuthoredRow] {
         [
@@ -52,31 +55,30 @@ public enum SampleRows {
                         reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "dana", verdict: .approved)],
                         counts: CheckCounts(total: 14), diff: DiffStat(additions: 86, deletions: 12, files: 4)),
             authoredRow(now: now, repo: "widgets-inc/web", number: 941, title: "Docs for the new auth flow", head: "auth-docs",
-                        days: 1, stageAge: 3 * 3600, stage: .inReview, track: Track(checks: .passed, reviews: .pending),
+                        days: 0.25, stageAge: 6 * 3600, stage: .inReview, track: Track(checks: .passed, reviews: .pending),
                         reviewers: [ReviewerState(login: "bo", verdict: .pending), ReviewerState(login: "carmen", verdict: .pending)],
-                        diff: DiffStat(additions: 94, deletions: 6, files: 3)),
+                        diff: DiffStat(additions: 120, deletions: 4, files: 3)),
             authoredRow(now: now, repo: "acme/infra", number: 97, title: "Speed up the CI cache", head: "ci-cache",
                         days: 1, stageAge: 6 * 60, stage: .runningApproved, track: Track(checks: .running, reviews: .approved),
                         reviewers: [ReviewerState(login: "dana", verdict: .approved)], counts: CheckCounts(total: 12, running: 3),
-                        diff: DiffStat(additions: 18, deletions: 12, files: 2)),
+                        diff: DiffStat(additions: 18, deletions: 22, files: 2)),
         ]
     }
 
     public static func authoredStageExamples(now: Date) -> [AuthoredRow] {
         authored(now: now) + [
             authoredRow(now: now, repo: "acme/api", number: 4231, title: "Cache parsed headers between requests", head: "cache-headers",
-                        days: 2, stageAge: 1800, stage: .comments, track: Track(checks: .passed, reviews: .comments, merge: .mergeable),
+                        days: 1, stageAge: 1800, stage: .comments, track: Track(checks: .passed, reviews: .comments),
                         reviewers: [ReviewerState(login: "carmen", verdict: .commented)], comments: 3,
                         feedback: "Could we keep the original casing?", feedbackAuthor: "carmen"),
             authoredRow(now: now, repo: "acme/infra", number: 99, title: "Split the config loader", head: "split-config",
-                        days: 2, stageAge: 3600, stage: .conflict, track: Track(checks: .passed, reviews: .pending, merge: .conflict),
-                        reviewers: [ReviewerState(login: "dana", verdict: .pending)], diff: DiffStat(additions: 28, deletions: 13, files: 3)),
+                        days: 4, stageAge: 3600, stage: .conflict, track: Track(checks: .passed, reviews: .approved, merge: .conflict),
+                        reviewers: [ReviewerState(login: "dana", verdict: .approved)], diff: DiffStat(additions: 64, deletions: 51, files: 3)),
             authoredRow(now: now, repo: "tinyparse/tinyparse", number: 514, title: "Add a --json flag to the CLI", head: "json-output",
                         days: 1, stageAge: 86_400, stage: .noReviewer, track: Track(checks: .passed)),
             authoredRow(now: now, repo: "acme/api", number: 4232, title: "Document the webhook payload", head: "webhook-docs",
                         days: 1, stageAge: 1200, stage: .partial, track: Track(checks: .passed, reviews: .partial),
-                        reviewers: [ReviewerState(login: "bo", verdict: .approved),
-                                    ReviewerState(login: "acme/backend", verdict: .pending, isTeam: true)]),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "dana", verdict: .pending)]),
             authoredRow(now: now, repo: "acme/infra", number: 98, title: "Speed up dependency downloads", head: "dependency-cache",
                         days: 1, stageAge: 120, stage: .running, track: Track(checks: .running), counts: CheckCounts(total: 12, running: 3)),
             authoredRow(now: now, repo: "octocat/tools", number: 12, title: "Experiment with a faster parser", head: "fast-parser",
@@ -90,13 +92,13 @@ public enum SampleRows {
         ]
     }
 
-    private static func authoredRow(now: Date, repo: String, number: Int, title: String, head: String, days: Int,
+    private static func authoredRow(now: Date, repo: String, number: Int, title: String, head: String, days: Double,
                                     stageAge: TimeInterval, stage: Stage, track: Track, reviewers: [ReviewerState] = [],
                                     counts: CheckCounts = CheckCounts(), failing: [String] = [], comments: Int = 0,
                                     feedback: String? = nil, feedbackAuthor: String? = nil, diff: DiffStat? = nil) -> AuthoredRow {
         AuthoredRow(pr: AuthoredPR(
             prID: "PR_authored_sample_\(number)", repo: repo, title: title, headRef: head, baseRef: "main", number: number,
-            url: URL(string: "https://github.com/\(repo)/pull/\(number)")!, createdAt: now.addingTimeInterval(-Double(days) * 86_400),
+            url: URL(string: "https://github.com/\(repo)/pull/\(number)")!, createdAt: now.addingTimeInterval(-days * 86_400),
             stage: stage, stageSince: now.addingTimeInterval(-stageAge), track: track, reviewers: reviewers,
             failingChecks: failing, checkCounts: counts, commentCount: comments, latestFeedback: feedback,
             feedbackAuthor: feedbackAuthor, diff: diff, autoMergeAllowed: stage == .runningApproved || stage == .ready,
@@ -206,6 +208,52 @@ public extension NudgeState {
             state.notice = SyncProblem(message: "Authorize SSO for acme", fix: "gh auth refresh")
         }
         return state
+    }
+}
+
+// MARK: Your PRs · Phase 2 (list)
+
+public extension NudgeState {
+    /// The mixed sample with your PRs tracked: four review requests and the five authored samples, on `filter`.
+    static func sampleAuthored(filter: ListFilterMode = .all, now: Date = .now) -> NudgeState {
+        let state = NudgeState.sample(.mixed, now: now)
+        state.settings.trackAuthored = true
+        state.authoredRows = SampleRows.authored(now: now)
+        state.listFilter = filter
+        return state
+    }
+}
+
+public extension View {
+    /// Letter avatars in place of GitHub's, so a gallery capture repeats without the network (`-letters`).
+    func placeholderAvatars(_ on: Bool) -> some View { environment(\.loadsAvatars, !on) }
+}
+
+/// Phase 2's views for the gallery: the authored row, its hover card, and the stage language sheet.
+public enum AuthoredGalleryViews {
+    @MainActor public static func row(_ row: AuthoredRow, state: NudgeState, intents: NudgeIntents, revealed: Bool,
+                                      showsAvatar: Bool = true) -> some View {
+        AuthoredRowView(row: row, state: state, intents: intents, showsAvatar: showsAvatar, isActive: revealed)
+    }
+
+    @MainActor public static func hoverCard(_ row: AuthoredRow) -> some View {
+        AuthoredHoverCard(row: row, open: {})
+    }
+
+    /// Every stage: its chip, its tooltip as the glass capsule draws it, and its track with the PR's age.
+    @MainActor public static func stageSheet(now: Date = .now) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(SampleRows.authoredStageExamples(now: now)) { row in
+                HStack(spacing: 10) {
+                    StageChip(pr: row.pr, explains: false).frame(width: 118, alignment: .leading)
+                    TooltipBubble(text: row.pr.stageTooltip, shortcut: nil)
+                    Spacer(minLength: 8)
+                    StageTrack(track: row.pr.track, opened: row.pr.createdAt)
+                }
+            }
+        }
+        .padding(16)
+        .foregroundStyle(Tokens.Palette.text)
     }
 }
 

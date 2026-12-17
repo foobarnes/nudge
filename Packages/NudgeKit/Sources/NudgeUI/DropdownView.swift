@@ -7,6 +7,8 @@ public struct DropdownView: View {
     private let intents: NudgeIntents
     @State private var activeIndex: Int?
     @State private var snoozedOpen = false
+    @State private var collapsed: Set<ListSection.Kind> = []
+    @Environment(\.openURL) private var openURL
     @State private var cards = HoverCardCoordinator()
     @FocusState private var focused: Bool
 
@@ -23,10 +25,12 @@ public struct DropdownView: View {
                     .padding(.horizontal, 2).padding(.bottom, 6)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            if state.rows.isEmpty { emptyState } else {
-                RowList(state: state, intents: intents, live: true, activeID: activeRow?.id)
+            if state.settings.trackAuthored { ListFilterBar(state: state) }
+            if state.listSections.isEmpty { emptyState } else {
+                RowList(state: state, intents: intents, live: true, activeID: activeEntry?.id, collapsed: $collapsed)
             }
-            if !state.snoozedRows.isEmpty { snoozed }
+            // Snoozed holds review requests, so it sits out the Your PRs filter.
+            if !state.snoozedRows.isEmpty, state.effectiveListFilter != .mine { snoozed }
             NoticeLine(notice: state.notice)
             displayModeSection
         }
@@ -41,35 +45,56 @@ public struct DropdownView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onAppear { focused = true }
+        .onAppear { focused = true; state.listOpened() }
         .onKeyPress(.downArrow) { move(1) }
         .onKeyPress(.upArrow) { move(-1) }
         .onKeyPress(.return, phases: .down) { press in
-            guard let row = activeRow else { return .ignored }
-            if press.modifiers.contains(.command) { intents.startReview(row, nil) }
-            else if press.modifiers.contains(.option) { cards.toggle(row.id) }
-            else { intents.open(row) }
+            guard let entry = activeEntry else { return .ignored }
+            if press.modifiers.contains(.option) { cards.toggle(entry.id) }
+            else if press.modifiers.contains(.command) { primary(entry) }
+            else { open(entry) }
             return .handled
         }
         .onKeyPress(.space) {
-            guard let row = activeRow else { return .ignored }
-            cards.toggle(row.id)
+            guard let entry = activeEntry else { return .ignored }
+            cards.toggle(entry.id)
             return .handled
         }
         .environment(\.hoverCards, cards)
-        .onChange(of: state.orderedRows.map(\.id)) { _, ids in
+        .onChange(of: shownEntries.map(\.id)) { _, ids in
             if let i = activeIndex, i >= ids.count { activeIndex = ids.isEmpty ? nil : ids.count - 1 }
         }
     }
 
-    /// Arrow keys walk the list as shown, so they follow Sort by and Group by.
-    private var activeRow: PRRow? {
-        let rows = state.orderedRows
-        return activeIndex.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
+    /// Arrow keys walk the list as shown, so they follow the filter, Sort by and Group by, and skip folded sections.
+    private var shownEntries: [ListEntry] {
+        state.listSections.filter { !collapsed.contains($0.kind) }.flatMap(\.entries)
+    }
+
+    private var activeEntry: ListEntry? {
+        let entries = shownEntries
+        return activeIndex.flatMap { entries.indices.contains($0) ? entries[$0] : nil }
+    }
+
+    private func open(_ entry: ListEntry) {
+        switch entry {
+        case let .review(row): intents.open(row)
+        case let .authored(row): openURL(row.pr.url)
+        }
+    }
+
+    /// ⌘↩: Start review, or the stage's action on a PR of yours.
+    private func primary(_ entry: ListEntry) {
+        switch entry {
+        case let .review(row): intents.startReview(row, nil)
+        case let .authored(row):
+            guard let action = row.pr.primaryAction else { return }
+            AuthoredActionMenu.perform(action, row: row, intents: intents) { openURL(row.pr.url) }
+        }
     }
 
     private func move(_ delta: Int) -> KeyPress.Result {
-        let count = state.rows.count
+        let count = shownEntries.count
         guard count > 0 else { return .ignored }
         let next = (activeIndex ?? (delta > 0 ? -1 : count)) + delta
         activeIndex = min(max(next, 0), count - 1)
@@ -84,7 +109,7 @@ public struct DropdownView: View {
                 Text(title)
                     .font(Tokens.Typo.heading)
                     .contentTransition(.numericText())
-                    .motion(Motion.roll, value: state.rows.count)
+                    .motion(Motion.roll, value: state.waitingOnYouCount)
                 HStack(spacing: 5) {
                     SyncedDot(status: state.status)
                     SyncedLabel(status: state.status)
@@ -100,7 +125,7 @@ public struct DropdownView: View {
     }
 
     private var title: String {
-        switch state.rows.count {
+        switch state.waitingOnYouCount {
         case 0: state.status == .starting ? "Syncing…" : isAllClear ? "All clear" : "Nothing waiting on you"
         case 1: "1 waiting on you"
         case let n: "\(n) waiting on you"
@@ -108,13 +133,21 @@ public struct DropdownView: View {
     }
 
     private var isAllClear: Bool {
-        if case .ok = state.status { state.rows.isEmpty } else { false }
+        if case .ok = state.status { state.waitingOnYouCount == 0 } else { false }
+    }
+
+    private var isSynced: Bool {
+        if case .ok = state.status { true } else { false }
     }
 
     /// Fills the list's place so the panel has a body, not just a header and a footer: all clear, the first sync,
     /// or the sync problem.
     @ViewBuilder private var emptyState: some View {
-        if isAllClear {
+        if isSynced, state.effectiveListFilter == .mine {
+            EmptyMessage(symbol: "sparkles", message: "You have no open pull requests.",
+                         detail: "PRs you open show up here with their stage.")
+                .transition(.opacity)
+        } else if isSynced {
             EmptyMessage(symbol: "sparkles", message: "Nothing is waiting on your review.",
                          detail: "New requests show up here as soon as they land.")
                 .transition(.opacity)

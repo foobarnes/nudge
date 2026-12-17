@@ -73,19 +73,8 @@ struct PRHoverCard: View {
         .fixedSize()
     }
 
-    /// The branch wraps (up to three lines; the card never clips it) with a copy button beside it.
     private var branchLine: some View {
-        HStack(alignment: .top, spacing: 4) {
-            Text(row.pr.headRef)
-                .font(Tokens.Typo.codeSmall)
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(Tokens.Palette.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .fixedSize(horizontal: false, vertical: true)
-            CopyIconButton(copied: copiedBranch, label: "Copy branch name") { copy(row.pr.headRef, flag: $copiedBranch) }
-        }
+        HoverCardBranch(branch: row.pr.headRef, copied: copiedBranch) { copy(row.pr.headRef, flag: $copiedBranch) }
     }
 
     private var requestLine: String {
@@ -146,8 +135,156 @@ struct PRHoverCard: View {
         return parts.joined(separator: ". ")
     }
 
+    private func copy(_ text: String, flag: Binding<Bool>) { HoverCardCopy.copy(text, flag: flag) }
+}
+
+/// Details card for one of your PRs: the review card's top (title, repo, branch, diff), then who has reviewed it
+/// and how, the checks, whether it can merge, and when its stage began. Everything here is other people's text
+/// (titles, logins, check names), drawn as plain text.
+struct AuthoredHoverCard: View {
+    let row: AuthoredRow
+    let open: () -> Void
+    var now: Date = .now
+    @State private var copiedLink = false
+    @State private var copiedBranch = false
+
+    private var pr: AuthoredPR { row.pr }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: pr.title)
+                .font(Tokens.Typo.rowTitle)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Avatar(login: pr.owner, size: 16)
+                    Text(verbatim: "\(pr.repo) #\(pr.number)").fontWeight(.semibold)
+                    Text(verbatim: "·")
+                    Text("by you")
+                }
+                .fixedSize()
+                HoverCardBranch(branch: pr.headRef, copied: copiedBranch) {
+                    HoverCardCopy.copy(pr.headRef, flag: $copiedBranch)
+                }
+                if let diff = pr.diff {
+                    HStack(spacing: 8) {
+                        Label("\(diff.filesLabel) changed", systemImage: "doc").labelStyle(MiniLabelStyle())
+                        DiffStatView(diff: diff)
+                    }
+                }
+            }
+            .font(Tokens.Typo.rowSubtitle)
+            .foregroundStyle(Tokens.Palette.secondary)
+
+            status
+
+            timeLine
+
+            HStack(spacing: Tokens.Space.actionsGap) {
+                Button(action: open) { Label("Open on GitHub", systemImage: "arrow.up.right") }
+                    .buttonStyle(MiniButtonStyle(role: .primary))
+                Button { HoverCardCopy.copy(pr.url.absoluteString, flag: $copiedLink) } label: {
+                    Label(copiedLink ? "Copied" : "Copy link", systemImage: copiedLink ? "checkmark" : "link")
+                        .contentTransition(.opacity)
+                }
+                .buttonStyle(MiniButtonStyle())
+                .animation(Motion.crossfade, value: copiedLink)
+            }
+            .labelStyle(MiniLabelStyle())
+            .padding(.top, 2)
+        }
+        .padding(14)
+        .frame(width: 360, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Tokens.Palette.text)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Details for \(pr.title)")
+    }
+
+    /// Reviewers with their verdicts, then the checks and merge lines, in one filled box.
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(pr.reviewers, id: \.login) { reviewer in
+                HStack(spacing: 8) {
+                    if reviewer.isTeam {
+                        Image(systemName: "person.2.fill").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Tokens.Palette.secondary).frame(width: 16, height: 16)
+                    } else {
+                        Avatar(login: reviewer.login, size: 16)
+                    }
+                    Text(verbatim: reviewer.login).fontWeight(.semibold).foregroundStyle(Tokens.Palette.text)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    VerdictChip(verdict: reviewer.verdict)
+                }
+            }
+            line(pr.track.checks.symbol, pr.track.checks.color, pr.checksLine)
+            line(Glyph.merge, pr.track.merge.color, pr.mergeLine)
+        }
+        .font(Tokens.Typo.rowSubtitle)
+        .foregroundStyle(Tokens.Palette.secondary)
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tokens.Palette.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func line(_ symbol: String, _ color: Color, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Glyph(name: symbol, size: 12).font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 16)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var timeLine: some View {
+        let opened = Text(verbatim: "opened \(Format.ago(pr.createdAt, now: now))").foregroundStyle(Tokens.Palette.secondary)
+        let line: Text = if let stage = pr.stageLine(now: now) {
+            Text("\(Text(verbatim: stage).bold())\(Text(verbatim: " · ").foregroundStyle(Tokens.Palette.secondary))\(opened)")
+        } else {
+            opened
+        }
+        return line.font(Tokens.Typo.settingsBody).monospacedDigit()
+    }
+
+    /// Spoken summary for VoiceOver custom content.
+    var summary: String {
+        var parts = ["\(pr.repo) \(pr.number), by you"]
+        parts += pr.reviewers.map { "\($0.login): \($0.verdict.title)" }
+        parts += [pr.checksLine, pr.mergeLine]
+        if let stage = pr.stageLine(now: now) { parts.append(stage) }
+        parts.append("opened \(Format.spoken(now.timeIntervalSince(pr.createdAt))) ago")
+        return parts.joined(separator: ". ")
+    }
+}
+
+/// The branch in a hover card: wraps up to three lines (the card never clips it), with a copy button beside it.
+struct HoverCardBranch: View {
+    let branch: String
+    let copied: Bool
+    let copy: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            Text(branch)
+                .font(Tokens.Typo.codeSmall)
+                .lineLimit(3)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(Tokens.Palette.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .fixedSize(horizontal: false, vertical: true)
+            CopyIconButton(copied: copied, label: "Copy branch name", action: copy)
+        }
+    }
+}
+
+@MainActor enum HoverCardCopy {
     /// Copies `text` and raises `flag` for 1.5s so the button can show a check.
-    private func copy(_ text: String, flag: Binding<Bool>) {
+    static func copy(_ text: String, flag: Binding<Bool>) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         flag.wrappedValue = true
@@ -247,13 +384,18 @@ extension EnvironmentValues {
 /// buttons). Leaving both row and card closes after a 300ms grace (Radix HoverCard's default), long enough to cross
 /// the arrow gap. Another row takes over an open card only once that grace has run out, so crossing a neighbor on the
 /// way to the card doesn't steal it.
-struct HoverCardPresenter: ViewModifier {
+enum HoverCardTiming {
     static let textDelay: Duration = .milliseconds(450)
     static let rowDelay: Duration = .milliseconds(900)
     static let closeGrace: Duration = .milliseconds(300)
+}
 
-    let row: PRRow
-    let intents: NudgeIntents
+struct HoverCardPresenter<Card: View>: ViewModifier {
+    /// The row's id in `HoverCardCoordinator.openID`.
+    let id: String
+    /// The card's content, read to VoiceOver as custom content.
+    let summary: String
+    let card: () -> Card
     let arrowEdge: Edge
     let textHovered: Bool
     let rowHovered: Bool
@@ -265,34 +407,34 @@ struct HoverCardPresenter: ViewModifier {
     @State private var closeTask: Task<Void, Never>?
 
     private var isPresented: Binding<Bool> {
-        Binding(get: { cards.openID == row.id }, set: { if !$0 { cards.close(row.id) } })
+        Binding(get: { cards.openID == id }, set: { if !$0 { cards.close(id) } })
     }
 
     func body(content: Content) -> some View {
         content
             .anchoredPopover(isPresented: isPresented, arrowEdge: arrowEdge) {
-                PRHoverCard(row: row, intents: intents)
+                card()
                     .onHover { inside in
                         cardHovered = inside
                         inside ? cancelClose() : scheduleClose()
                     }
             }
             .onChange(of: rowHovered) { _, inside in
-                if inside { arm(after: Self.rowDelay) } else { disarm(); if !cardHovered { scheduleClose() } }
+                if inside { arm(after: HoverCardTiming.rowDelay) } else { disarm(); if !cardHovered { scheduleClose() } }
             }
             .onChange(of: textHovered) { _, inside in
-                if inside { arm(after: Self.textDelay) }
+                if inside { arm(after: HoverCardTiming.textDelay) }
             }
             .onChange(of: actionsHovered) { _, inside in
-                if inside { disarm() } else if rowHovered { arm(after: Self.rowDelay) }
+                if inside { disarm() } else if rowHovered { arm(after: HoverCardTiming.rowDelay) }
             }
             .onChange(of: cards.clicks) { _, _ in disarm() }
             .onChange(of: cards.suppressed) { _, suppressed in
-                if suppressed { disarm(); cards.close(row.id) } else if rowHovered { arm(after: Self.rowDelay) }
+                if suppressed { disarm(); cards.close(id) } else if rowHovered { arm(after: HoverCardTiming.rowDelay) }
             }
-            .onDisappear { disarm(); closeTask?.cancel(); cards.close(row.id) }
-            .accessibilityCustomContent(Text("Details"), Text(verbatim: PRHoverCard(row: row, intents: intents).summary))
-            .accessibilityAction(named: "Show details") { cards.toggle(row.id) }
+            .onDisappear { disarm(); closeTask?.cancel(); cards.close(id) }
+            .accessibilityCustomContent(Text("Details"), Text(verbatim: summary))
+            .accessibilityAction(named: "Show details") { cards.toggle(id) }
     }
 
     /// Opens after `delay`, unless an earlier deadline is already pending. With another row's card open, waits out
@@ -301,8 +443,8 @@ struct HoverCardPresenter: ViewModifier {
     private func arm(after delay: Duration) {
         guard !cards.suppressed, !actionsHovered else { return }
         closeTask?.cancel()
-        let switching = cards.openID.map { $0 != row.id } ?? false
-        let target = ContinuousClock.now + (switching ? Self.closeGrace : delay)
+        let switching = cards.openID.map { $0 != id } ?? false
+        let target = ContinuousClock.now + (switching ? HoverCardTiming.closeGrace : delay)
         if let deadline, deadline <= target { return }
         openTask?.cancel()
         deadline = target
@@ -310,7 +452,7 @@ struct HoverCardPresenter: ViewModifier {
             try? await Task.sleep(until: target, clock: .continuous)
             guard !Task.isCancelled else { return }
             deadline = nil
-            if !cards.suppressed { cards.openID = row.id }
+            if !cards.suppressed { cards.openID = id }
         }
     }
 
@@ -323,9 +465,9 @@ struct HoverCardPresenter: ViewModifier {
     private func scheduleClose() {
         closeTask?.cancel()
         closeTask = Task {
-            try? await Task.sleep(for: Self.closeGrace)
+            try? await Task.sleep(for: HoverCardTiming.closeGrace)
             guard !Task.isCancelled, !cardHovered, !rowHovered else { return }
-            cards.close(row.id)
+            cards.close(id)
         }
     }
 
@@ -335,7 +477,16 @@ struct HoverCardPresenter: ViewModifier {
 extension View {
     func hoverCard(row: PRRow, intents: NudgeIntents, arrowEdge: Edge,
                    textHovered: Bool, rowHovered: Bool, actionsHovered: Bool = false) -> some View {
-        modifier(HoverCardPresenter(row: row, intents: intents, arrowEdge: arrowEdge,
+        modifier(HoverCardPresenter(id: row.id, summary: PRHoverCard(row: row, intents: intents).summary,
+                                    card: { PRHoverCard(row: row, intents: intents) }, arrowEdge: arrowEdge,
+                                    textHovered: textHovered, rowHovered: rowHovered, actionsHovered: actionsHovered))
+    }
+
+    /// The card for one of your PRs. `id` is the row's `ListEntry` id; `open` opens the PR on GitHub.
+    func hoverCard(authored row: AuthoredRow, id: String, open: @escaping () -> Void, arrowEdge: Edge,
+                   textHovered: Bool, rowHovered: Bool, actionsHovered: Bool = false) -> some View {
+        modifier(HoverCardPresenter(id: id, summary: AuthoredHoverCard(row: row, open: open).summary,
+                                    card: { AuthoredHoverCard(row: row, open: open) }, arrowEdge: arrowEdge,
                                     textHovered: textHovered, rowHovered: rowHovered, actionsHovered: actionsHovered))
     }
 

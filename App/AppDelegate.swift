@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showDropdown() {
         guard !dropdown.isShown, let anchor = statusItem.buttonFrame else { return }
+        state.listOpened()   // the panel's view outlives each showing, so it can't tell an opening itself
         dropdown.show(below: anchor, on: statusItem.screen)
         if dropdown.isShown { state.acknowledgeNewRows() }
     }
