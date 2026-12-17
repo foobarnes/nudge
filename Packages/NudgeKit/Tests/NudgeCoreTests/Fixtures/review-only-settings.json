@@ -1,0 +1,28 @@
+{
+  "displayMode": "widgetAlways",
+  "launchAtLogin": true,
+  "showInDock": false,
+  "jiggleOnNewRequests": true,
+  "soundOnNewRequests": true,
+  "workHours": {"weekdays": [2, 3, 4, 5, 6], "startMinute": 540, "endMinute": 1080},
+  "thresholds": {"amberWorkHours": 4, "redWorkHours": 8},
+  "terminalApp": "ghostty",
+  "defaultSnooze": {"minutes": {"_0": 60}},
+  "orgRules": {"acme": "silent"},
+  "repoRules": {},
+  "allowedURLSchemes": [],
+  "sortBy": "longestWaiting",
+  "groupBy": "none",
+  "showPRNumber": false,
+  "showFileCount": false,
+  "showDiffBar": false,
+  "showWorkTime": true,
+  "tintUrgentRows": false,
+  "durationStyle": "exact",
+  "actions": [
+    {"id":"D7260393-7D30-4ECF-B529-D7C1EB08CD8D", "name":"Review", "symbol":"terminal",
+     "kind":"terminal", "template":"review-tool {url}", "repeatCount":1, "runOnStart":true},
+    {"id":"F2838B4C-C22E-4B71-BF25-695AF7F5A186", "name":"Diff", "symbol":"arrow.up.right",
+     "kind":"terminal", "template":"gh pr diff {number}", "repeatCount":1, "runOnStart":false}
+  ]
+}

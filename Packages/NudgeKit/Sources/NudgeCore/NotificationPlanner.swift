@@ -9,7 +9,7 @@ enum NotificationPlanner {
     static func ingest(_ snapshot: SyncSnapshot, _ state: inout RequestState, settings: NudgeSettings,
                        calendar: Calendar = .current) -> [PlannedNotification] {
         guard state.seeded else {
-            guard snapshot.isComplete else { return [] }
+            guard snapshot.reviewsAreComplete else { return [] }
             for pr in snapshot.prs {
                 state.seen.insert(pr.requestKey)
                 if tier(pr, at: snapshot.fetchedAt, settings, calendar) == .red { state.redNudged.insert(pr.requestKey) }
@@ -28,7 +28,7 @@ enum NotificationPlanner {
             state.seen.insert(pr.requestKey)
             if RuleResolver.level(pr, settings) == .notify { planned.append(banner(pr)) }
         }
-        if snapshot.isComplete { state.recordComplete(snapshot) }
+        if snapshot.reviewsAreComplete { state.recordComplete(snapshot) }
         return planned
     }
 

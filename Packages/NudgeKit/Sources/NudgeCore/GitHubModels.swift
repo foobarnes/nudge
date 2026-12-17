@@ -60,7 +60,20 @@ enum TimelineItem: Decodable, Sendable {
     }
 }
 
-struct PRNode: Decodable, Sendable {
+protocol PullRequestDiff {
+    var additions: Int? { get }
+    var deletions: Int? { get }
+    var changedFiles: Int? { get }
+}
+
+extension PullRequestDiff {
+    var diff: DiffStat? {
+        guard let additions, let deletions, let changedFiles else { return nil }
+        return DiffStat(additions: additions, deletions: deletions, files: changedFiles)
+    }
+}
+
+struct PRNode: Decodable, Sendable, PullRequestDiff {
     struct Repository: Decodable, Sendable { let nameWithOwner: String }
     struct Timeline: Decodable, Sendable { let nodes: [TimelineItem?] }
 
@@ -92,16 +105,12 @@ struct PRNode: Decodable, Sendable {
     var reviewRequests: ReviewRequests
     let timelineItems: Timeline
 
-    var diff: DiffStat? {
-        guard let additions, let deletions, let changedFiles else { return nil }
-        return DiffStat(additions: additions, deletions: deletions, files: changedFiles)
-    }
 }
 
 /// One search result: a pull request, an issue (an empty object under `... on PullRequest`), or a node that
 /// came back null or malformed, which makes the snapshot incomplete.
-enum SearchNode: Decodable, Sendable {
-    case pr(PRNode)
+enum SearchNode<PR: Decodable & Sendable>: Decodable, Sendable {
+    case pr(PR)
     case skipped
     case failed
 
@@ -115,7 +124,7 @@ enum SearchNode: Decodable, Sendable {
     init(from decoder: Decoder) throws {
         let single = try decoder.singleValueContainer()
         if single.decodeNil() { self = .failed; return }
-        if let pr = try? single.decode(PRNode.self) { self = .pr(pr); return }
+        if let pr = try? single.decode(PR.self) { self = .pr(pr); return }
         let isEmpty = (try? decoder.container(keyedBy: AnyKey.self))?.allKeys.isEmpty ?? false
         self = isEmpty ? .skipped : .failed
     }
@@ -135,7 +144,7 @@ struct WaitingData: Decodable, Sendable {
     struct Search: Decodable, Sendable {
         let issueCount: Int
         let pageInfo: PageInfo
-        let nodes: [SearchNode]
+        let nodes: [SearchNode<PRNode>]
     }
     struct RateLimit: Decodable, Sendable { let cost: Int; let remaining: Int }
     let viewer: LoginNode
@@ -171,3 +180,105 @@ struct OrgTeamsData: Decodable, Sendable {
     struct Org: Decodable, Sendable { let teams: TeamConnection }
     let organization: Org?
 }
+
+struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
+    struct Repository: Decodable, Sendable {
+        let nameWithOwner: String
+        let autoMergeAllowed: Bool?
+        let viewerDefaultMergeMethod: String?
+    }
+
+    struct Label: Decodable, Sendable { let name: String }
+    struct Connection<Node: Decodable & Sendable>: Decodable, Sendable { let nodes: [Node?] }
+
+    struct ReviewerRequest: Decodable, Sendable {
+        struct Target: Decodable, Sendable {
+            let __typename: String
+            let login: String?
+            let slug: String?
+            let organization: LoginNode?
+        }
+        let requestedReviewer: Target?
+    }
+
+    struct Review: Decodable, Sendable {
+        struct Comments: Decodable, Sendable { let totalCount: Int }
+        let author: LoginNode?
+        let state: String
+        let submittedAt: Date?
+        let bodyText: String?
+        let comments: Comments?
+    }
+
+    struct CommitNode: Decodable, Sendable {
+        struct Commit: Decodable, Sendable {
+            let committedDate: Date
+            let statusCheckRollup: Rollup?
+        }
+        let commit: Commit
+    }
+
+    struct Rollup: Decodable, Sendable {
+        struct Contexts: Decodable, Sendable {
+            struct StateCount: Decodable, Sendable { let state: String; let count: Int }
+            let totalCount: Int
+            let nodes: [Check?]
+            let checkRunCountsByState: [StateCount]?
+            let statusContextCountsByState: [StateCount]?
+        }
+        let state: String
+        let contexts: Contexts
+    }
+
+    struct Check: Decodable, Sendable {
+        let name: String?
+        let context: String?
+        let status: String?
+        let state: String?
+        let conclusion: String?
+        let startedAt: Date?
+        let completedAt: Date?
+        let createdAt: Date?
+    }
+
+    struct AutoMergeRequest: Decodable, Sendable { let enabledAt: Date }
+
+    let id: String
+    let number: Int
+    let title: String
+    let url: URL
+    let isDraft: Bool
+    let createdAt: Date
+    let headRefName: String
+    let baseRefName: String
+    let additions: Int?
+    let deletions: Int?
+    let changedFiles: Int?
+    let repository: Repository
+    let labels: Connection<Label>?
+    let reviewDecision: String?
+    let mergeable: String
+    let mergeStateStatus: String
+    let state: String?
+    let mergedAt: Date?
+    let autoMergeRequest: AutoMergeRequest?
+    let reviewRequests: Connection<ReviewerRequest>?
+    let latestReviews: Connection<Review>?
+    let commits: Connection<CommitNode>?
+}
+
+struct AuthoredData: Decodable, Sendable {
+    struct Search: Decodable, Sendable {
+        let pageInfo: PageInfo
+        let nodes: [SearchNode<AuthoredNode>]
+    }
+    let search: Search
+    let rateLimit: WaitingData.RateLimit?
+}
+
+struct PullRequestState: Decodable, Sendable {
+    let id: String
+    let state: String
+}
+
+struct PullRequestStatesData: Decodable, Sendable { let nodes: [PullRequestState?] }

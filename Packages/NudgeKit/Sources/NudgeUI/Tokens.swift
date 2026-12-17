@@ -94,6 +94,47 @@ enum Tokens {
         }
     }
 
+    enum StageColor {
+        enum Tone { case red, amber, green, grey, blue, violet }
+
+        static func tone(_ stage: NudgeCore.Stage) -> Tone {
+            switch stage {
+            case .failing, .changes: .red
+            case .comments, .conflict, .noReviewer: .amber
+            case .ready: .green
+            case .running, .runningApproved: .blue
+            case .merged: .violet
+            case .draft, .partial, .inReview, .blocked: .grey
+            }
+        }
+
+        static func text(_ tone: Tone) -> Color {
+            switch tone {
+            case .red: dynamic(light: 0x962A24, dark: 0xF29B92)
+            case .amber: dynamic(light: 0x744800, dark: 0xF0BE78)
+            case .green: dynamic(light: 0x10632A, dark: 0x6FDC8C)
+            case .grey: dynamic(light: 0x56565C, dark: 0xC7C7CC)
+            case .blue: dynamic(light: 0x0A4FA3, dark: 0x8AC0FF)
+            case .violet: dynamic(light: 0x4A2DCC, dark: 0xC9BFFF)
+            }
+        }
+
+        static func fill(_ tone: Tone) -> Color {
+            switch tone {
+            case .red: Color(hex: 0xFF3B30).opacity(0.12)
+            case .amber: Color(hex: 0xFF9500).opacity(0.14)
+            case .green: Palette.check.opacity(0.14)
+            case .grey: Palette.fill
+            case .blue:
+                dynamic(light: NSColor(Color(hex: 0x0A84FF)), 0.12, dark: NSColor(Color(hex: 0x0A84FF)), 0.16)
+            case .violet:
+                dynamic(light: NSColor(Palette.accent), 0.14, dark: NSColor(Color(hex: 0x8F7BFF)), 0.18)
+            }
+        }
+
+        static let quietTrackNode = dynamic(light: 0x76767B, dark: 0x8E8E93)
+    }
+
     enum Typo {
         static let pillCount = Font.system(size: 17, weight: .heavy, design: .rounded)
         static let pillTimer = Font.system(size: 21, weight: .heavy, design: .rounded)

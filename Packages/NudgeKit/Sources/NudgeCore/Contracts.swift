@@ -110,10 +110,19 @@ public struct DiffStat: Hashable, Sendable {
 
 public struct SyncSnapshot: Sendable {
     public let prs: [WaitingPR]
-    public let isComplete: Bool
+    public let authored: [AuthoredPR]
+    public let reviewsAreComplete: Bool
+    public let authoredIsComplete: Bool
+    public var isComplete: Bool { reviewsAreComplete && authoredIsComplete }
     public let fetchedAt: Date
-    public init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date) {
-        self.prs = prs; self.isComplete = isComplete; self.fetchedAt = fetchedAt
+
+    public init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR] = [],
+                authoredIsComplete: Bool = true) {
+        self.prs = prs
+        self.authored = authored
+        self.reviewsAreComplete = isComplete
+        self.authoredIsComplete = authoredIsComplete
+        self.fetchedAt = fetchedAt
     }
 }
 
@@ -146,21 +155,97 @@ public enum SnoozeOption: Hashable, Codable, Sendable {
 
 public struct ReviewAction: Codable, Identifiable, Hashable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable { case terminal, background, openURL }
+    public enum Trigger: String, Codable, CaseIterable, Sendable { case startReview, fixMyPR }
+    public enum FixStage: String, Codable, CaseIterable, Sendable { case changes, failing, comments, conflict }
+
+    public static let defaultFixWhen: Set<FixStage> = [.changes, .failing, .comments]
+
     public var id: UUID
     public var name: String
     public var symbol: String
     public var kind: Kind
     public var template: String
     public var repeatCount: Int
-    public var runOnStart: Bool
+    public var runOn: Set<Trigger>
+    public var fixWhen: Set<FixStage>
+
+    /// The existing Start toggle continues to edit the Start review trigger until the Actions UI migrates.
+    public var runOnStart: Bool {
+        get { runOn.contains(.startReview) }
+        set {
+            if newValue { runOn.insert(.startReview) }
+            else { runOn.remove(.startReview) }
+        }
+    }
+
     public init(id: UUID = UUID(), name: String, symbol: String, kind: Kind, template: String,
                 repeatCount: Int = 1, runOnStart: Bool = false) {
+        self.init(id: id, name: name, symbol: symbol, kind: kind, template: template,
+                  repeatCount: repeatCount, runOn: runOnStart ? [.startReview] : [])
+    }
+
+    public init(id: UUID = UUID(), name: String, symbol: String, kind: Kind, template: String,
+                repeatCount: Int = 1, runOn: Set<Trigger>, fixWhen: Set<FixStage> = ReviewAction.defaultFixWhen) {
         self.id = id; self.name = name; self.symbol = symbol; self.kind = kind; self.template = template
-        self.repeatCount = repeatCount; self.runOnStart = runOnStart
+        self.repeatCount = repeatCount; self.runOn = runOn; self.fixWhen = fixWhen
+    }
+
+    private enum LegacyKey: String, CodingKey { case runOnStart }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        symbol = try c.decode(String.self, forKey: .symbol)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        template = try c.decode(String.self, forKey: .template)
+        repeatCount = try c.decodeIfPresent(Int.self, forKey: .repeatCount) ?? 1
+        if let triggers = try c.decodeIfPresent([String].self, forKey: .runOn) {
+            runOn = Set(triggers.compactMap(Trigger.init(rawValue:)))
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyKey.self)
+            runOn = try legacy.decodeIfPresent(Bool.self, forKey: .runOnStart) == true ? [.startReview] : []
+        }
+        fixWhen = try c.decodeIfPresent([String].self, forKey: .fixWhen)
+            .map { Set($0.compactMap(FixStage.init(rawValue:))) } ?? Self.defaultFixWhen
     }
 
     public static let viewDiff = ReviewAction(name: "View diff", symbol: "plus.forwardslash.minus", kind: .terminal,
                                               template: "gh pr diff {number} --repo {repo}")
+}
+
+public enum ListFilterMode: String, Codable, CaseIterable, Sendable { case all, review, mine }
+public enum ListOpensOn: String, Codable, CaseIterable, Sendable { case all, review, mine, lastUsed }
+public enum AuthoredPlacement: String, Codable, CaseIterable, Sendable { case mixed, after, before }
+public enum AuthoredDetail: String, Codable, CaseIterable, Sendable { case checksAndAge, age, checks, off }
+public enum PillLayout: String, Codable, CaseIterable, Sendable { case sideBySide, stacked }
+public enum MenuBarCount: String, Codable, CaseIterable, Sendable { case split, total, reviewsOnly }
+public enum AlertLevel: String, Codable, CaseIterable, Sendable { case banner, pill, off }
+
+public enum AuthoredEvent: String, Codable, CodingKeyRepresentable, CaseIterable, Sendable {
+    case checksFailed, changesRequested, comments, conflict, ready, noReviewer, approvalProgress, merged
+
+    public var defaultAlert: AlertLevel {
+        switch self {
+        case .checksFailed, .changesRequested, .comments, .conflict, .ready: .banner
+        case .noReviewer, .merged: .pill
+        case .approvalProgress: .off
+        }
+    }
+}
+
+public struct ListFilter: Codable, Hashable, Identifiable, Sendable {
+    public enum Lane: String, Codable, CaseIterable, Sendable { case review, authored, both }
+    public enum Field: String, Codable, CaseIterable, Sendable { case author, label, repo, baseBranch, size, title }
+
+    public var id: UUID
+    public var lane: Lane
+    public var field: Field
+    public var value: String
+
+    public init(id: UUID = UUID(), lane: Lane, field: Field, value: String) {
+        self.id = id; self.lane = lane; self.field = field; self.value = value
+    }
 }
 
 public struct NudgeSettings: Codable, Hashable, Sendable {
@@ -193,6 +278,22 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
     /// Faint amber or red fill behind urgent rows. Off by default: the timer color already carries the tier.
     public var tintUrgentRows = false
     public var durationStyle: DurationStyle = .exact
+    public var trackAuthored = false
+    public var listOpensOn: ListOpensOn = .all
+    public var placeAuthored: AuthoredPlacement = .mixed
+    public var showWaitingOnOthers = true
+    public var includeDrafts = false
+    public var authoredDetail: AuthoredDetail = .checksAndAge
+    public var filters: [ListFilter] = []
+    public var pillLayout: PillLayout = .sideBySide
+    public var menuBarCount: MenuBarCount = .split
+    public var authoredAlerts = Dictionary(uniqueKeysWithValues: AuthoredEvent.allCases.map { ($0, $0.defaultAlert) })
+    public var combineAuthoredUpdates = true
+    /// Working seconds between reminders. Zero disables authored reminders.
+    public var authoredReminder: TimeInterval = 8 * 3600
+    public var allowMergeFromBanners = false
+    public var authoredOrgRules: [String: NotifyLevel] = [:]
+    public var authoredRepoRules: [String: NotifyLevel] = [:]
     public init() {}
 
     /// Missing keys take their defaults, so settings saved before a field existed still load.
@@ -202,33 +303,72 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
         func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) throws -> T {
             try c.decodeIfPresent(T.self, forKey: key) ?? fallback
         }
-        displayMode = try value(.displayMode, d.displayMode)
+        func choice<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        displayMode = choice(.displayMode, d.displayMode)
         launchAtLogin = try value(.launchAtLogin, d.launchAtLogin)
         showInDock = try value(.showInDock, d.showInDock)
         jiggleOnNewRequests = try value(.jiggleOnNewRequests, d.jiggleOnNewRequests)
         soundOnNewRequests = try value(.soundOnNewRequests, d.soundOnNewRequests)
         workHours = try value(.workHours, d.workHours)
         thresholds = try value(.thresholds, d.thresholds)
-        terminalApp = try value(.terminalApp, d.terminalApp)
-        defaultSnooze = try value(.defaultSnooze, d.defaultSnooze)
+        terminalApp = choice(.terminalApp, d.terminalApp)
+        defaultSnooze = choice(.defaultSnooze, d.defaultSnooze)
         lastCustomSnoozeText = try c.decodeIfPresent(String.self, forKey: .lastCustomSnoozeText)
         orgRules = try value(.orgRules, d.orgRules)
         repoRules = try value(.repoRules, d.repoRules)
         actions = try value(.actions, d.actions)
         allowedURLSchemes = try value(.allowedURLSchemes, d.allowedURLSchemes)
         // A choice this build doesn't know (saved by a newer one) falls back instead of failing the whole load.
-        sortBy = (try? c.decodeIfPresent(RowSort.self, forKey: .sortBy)) ?? d.sortBy
-        groupBy = (try? c.decodeIfPresent(RowGrouping.self, forKey: .groupBy)) ?? d.groupBy
+        sortBy = choice(.sortBy, d.sortBy)
+        groupBy = choice(.groupBy, d.groupBy)
         showPRNumber = try value(.showPRNumber, d.showPRNumber)
         showFileCount = try value(.showFileCount, d.showFileCount)
         showDiffBar = try value(.showDiffBar, d.showDiffBar)
         showWorkTime = try value(.showWorkTime, d.showWorkTime)
         tintUrgentRows = try value(.tintUrgentRows, d.tintUrgentRows)
-        durationStyle = (try? c.decodeIfPresent(DurationStyle.self, forKey: .durationStyle)) ?? d.durationStyle
+        durationStyle = choice(.durationStyle, d.durationStyle)
+        trackAuthored = try value(.trackAuthored, d.trackAuthored)
+        listOpensOn = choice(.listOpensOn, d.listOpensOn)
+        placeAuthored = choice(.placeAuthored, d.placeAuthored)
+        showWaitingOnOthers = try value(.showWaitingOnOthers, d.showWaitingOnOthers)
+        includeDrafts = try value(.includeDrafts, d.includeDrafts)
+        authoredDetail = choice(.authoredDetail, d.authoredDetail)
+        filters = try value(.filters, [SavedFilter]()).compactMap(\.value)
+        pillLayout = choice(.pillLayout, d.pillLayout)
+        menuBarCount = choice(.menuBarCount, d.menuBarCount)
+        for (event, level) in try value(.authoredAlerts, [String: String]()) {
+            if let event = AuthoredEvent(rawValue: event), let level = AlertLevel(rawValue: level) {
+                authoredAlerts[event] = level
+            }
+        }
+        combineAuthoredUpdates = try value(.combineAuthoredUpdates, d.combineAuthoredUpdates)
+        authoredReminder = try value(.authoredReminder, d.authoredReminder)
+        allowMergeFromBanners = try value(.allowMergeFromBanners, d.allowMergeFromBanners)
+        authoredOrgRules = try value(.authoredOrgRules, [String: String]()).compactMapValues(NotifyLevel.init(rawValue:))
+        authoredRepoRules = try value(.authoredRepoRules, [String: String]()).compactMapValues(NotifyLevel.init(rawValue:))
     }
 }
 
+/// Ignore a rule with an unknown lane or field without changing the meaning of the user's other rules.
+private struct SavedFilter: Decodable {
+    let value: ListFilter?
+    init(from decoder: Decoder) throws { value = try? ListFilter(from: decoder) }
+}
+
 // MARK: - View-facing state
+
+public struct AuthoredRow: Identifiable, Hashable, Sendable {
+    public var id: String { pr.id }
+    public let pr: AuthoredPR
+    public let level: NotifyLevel
+
+    public init(pr: AuthoredPR, level: NotifyLevel = .notify) {
+        self.pr = pr
+        self.level = level
+    }
+}
 
 /// One row as the UI shows it. Built by NudgeCore from a WaitingPR plus settings and the current time.
 public struct PRRow: Identifiable, Hashable, Sendable {
@@ -299,6 +439,10 @@ public enum ScreenEdge: String, Codable, Sendable { case top, bottom, left, righ
 public final class NudgeState {
     public var rows: [PRRow] = []              // visible, sorted oldest-first
     public var snoozedRows: [PRRow] = []
+    public var authoredRows: [AuthoredRow] = []
+    public var authoredIsComplete = true
+    public var newAuthoredIDs: Set<String> = []
+    public var listFilter: ListFilterMode = .all
     public var status: SyncStatus = .starting
     public var isOffHours = false
     public var settings = NudgeSettings()
@@ -323,6 +467,8 @@ public final class NudgeState {
 
     public init() {}
 
+    public var authoredNeedsYou: [AuthoredRow] { authoredRows.filter { $0.pr.stage.isYourMove } }
+    public var authoredWaiting: [AuthoredRow] { authoredRows.filter { !$0.pr.stage.isYourMove } }
     public var oldest: PRRow? { rows.first }
     /// `rows` in the list's order, under Settings' Sort by and Group by.
     public var groups: [RowGroup] { RowArrangement.arrange(rows, sort: settings.sortBy, group: settings.groupBy) }
@@ -357,6 +503,12 @@ public struct NudgeIntents {
     public var installUpdate: @MainActor () -> Void = {}
     /// Skips the available version, as Sparkle's own Skip This Version does.
     public var skipUpdate: @MainActor () -> Void = {}
+    public var mute: @MainActor (AuthoredRow) -> Void = { _ in }
+    public var runFix: @MainActor (AuthoredRow, ReviewAction.ID?) -> Void = { _, _ in }
+    public var merge: @MainActor (AuthoredRow, String?) -> Void = { _, _ in }
+    public var enableAutoMerge: @MainActor (AuthoredRow) -> Void = { _ in }
+    public var requestReview: @MainActor (AuthoredRow) -> Void = { _ in }
+    public var nudgeReviewers: @MainActor (AuthoredRow) -> Void = { _ in }
     public var setChecksForUpdatesAutomatically: @MainActor (Bool) -> Void = { _ in }
 
     public init(open: @escaping @MainActor (PRRow) -> Void = { _ in },
@@ -463,7 +615,7 @@ public protocol NudgeEngine: AnyObject {
 }
 
 public enum NudgeEngineFactory {
-    /// `fixtureURL` (DEBUG `-NudgeFixture`) replaces GitHub with a JSON fixture of WaitingPRs.
+    /// `fixtureURL` (DEBUG `-NudgeFixture`) replaces GitHub with synthetic review requests and authored PRs.
     @MainActor public static func make(state: NudgeState, fixtureURL: URL? = nil) -> NudgeEngine {
         _makeEngine(state, fixtureURL)
     }

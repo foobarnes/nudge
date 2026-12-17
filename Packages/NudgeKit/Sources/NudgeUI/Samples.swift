@@ -31,6 +31,78 @@ public enum SampleRows {
         ]
     }
 
+    /// The five authored rows shared by the list, menu bar, pill, and settings mockups.
+    public static func authored(now: Date) -> [AuthoredRow] {
+        [
+            authoredRow(now: now, repo: "tinyparse/tinyparse", number: 512, title: "Handle CRLF line endings in the tokenizer",
+                        head: "octocat/crlf-tokens", days: 5, stageAge: 40 * 60, stage: .failing,
+                        track: Track(checks: .failed, reviews: .partial),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "carmen", verdict: .commented)],
+                        counts: CheckCounts(failed: 2, total: 14), failing: ["lint", "test (windows-latest)"],
+                        diff: DiffStat(additions: 31, deletions: 8, files: 3)),
+            authoredRow(now: now, repo: "acme/api", number: 4219, title: "API-198: Retry backoff for S3 uploads",
+                        head: "retry-uploads", days: 3, stageAge: 20 * 3600, stage: .changes,
+                        track: Track(checks: .passed, reviews: .changes),
+                        reviewers: [ReviewerState(login: "alice", verdict: .changes)],
+                        feedback: "Backoff should cap at 30s; see inline.", feedbackAuthor: "alice",
+                        diff: DiffStat(additions: 203, deletions: 57, files: 7)),
+            authoredRow(now: now, repo: "acme/api", number: 4230, title: "Add audit log export", head: "audit-export",
+                        days: 2, stageAge: 2 * 60, stage: .ready,
+                        track: Track(checks: .passed, reviews: .approved, merge: .mergeable),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "dana", verdict: .approved)],
+                        counts: CheckCounts(total: 14), diff: DiffStat(additions: 86, deletions: 12, files: 4)),
+            authoredRow(now: now, repo: "widgets-inc/web", number: 941, title: "Docs for the new auth flow", head: "auth-docs",
+                        days: 1, stageAge: 3 * 3600, stage: .inReview, track: Track(checks: .passed, reviews: .pending),
+                        reviewers: [ReviewerState(login: "bo", verdict: .pending), ReviewerState(login: "carmen", verdict: .pending)],
+                        diff: DiffStat(additions: 94, deletions: 6, files: 3)),
+            authoredRow(now: now, repo: "acme/infra", number: 97, title: "Speed up the CI cache", head: "ci-cache",
+                        days: 1, stageAge: 6 * 60, stage: .runningApproved, track: Track(checks: .running, reviews: .approved),
+                        reviewers: [ReviewerState(login: "dana", verdict: .approved)], counts: CheckCounts(total: 12, running: 3),
+                        diff: DiffStat(additions: 18, deletions: 12, files: 2)),
+        ]
+    }
+
+    public static func authoredStageExamples(now: Date) -> [AuthoredRow] {
+        authored(now: now) + [
+            authoredRow(now: now, repo: "acme/api", number: 4231, title: "Cache parsed headers between requests", head: "cache-headers",
+                        days: 2, stageAge: 1800, stage: .comments, track: Track(checks: .passed, reviews: .comments, merge: .mergeable),
+                        reviewers: [ReviewerState(login: "carmen", verdict: .commented)], comments: 3,
+                        feedback: "Could we keep the original casing?", feedbackAuthor: "carmen"),
+            authoredRow(now: now, repo: "acme/infra", number: 99, title: "Split the config loader", head: "split-config",
+                        days: 2, stageAge: 3600, stage: .conflict, track: Track(checks: .passed, reviews: .pending, merge: .conflict),
+                        reviewers: [ReviewerState(login: "dana", verdict: .pending)], diff: DiffStat(additions: 28, deletions: 13, files: 3)),
+            authoredRow(now: now, repo: "tinyparse/tinyparse", number: 514, title: "Add a --json flag to the CLI", head: "json-output",
+                        days: 1, stageAge: 86_400, stage: .noReviewer, track: Track(checks: .passed)),
+            authoredRow(now: now, repo: "acme/api", number: 4232, title: "Document the webhook payload", head: "webhook-docs",
+                        days: 1, stageAge: 1200, stage: .partial, track: Track(checks: .passed, reviews: .partial),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved),
+                                    ReviewerState(login: "acme/backend", verdict: .pending, isTeam: true)]),
+            authoredRow(now: now, repo: "acme/infra", number: 98, title: "Speed up dependency downloads", head: "dependency-cache",
+                        days: 1, stageAge: 120, stage: .running, track: Track(checks: .running), counts: CheckCounts(total: 12, running: 3)),
+            authoredRow(now: now, repo: "octocat/tools", number: 12, title: "Experiment with a faster parser", head: "fast-parser",
+                        days: 1, stageAge: 86_400, stage: .draft, track: Track()),
+            authoredRow(now: now, repo: "acme/api", number: 4233, title: "Update the deploy manifest", head: "deploy-manifest",
+                        days: 2, stageAge: 10_800, stage: .blocked, track: Track(checks: .passed, reviews: .approved),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved)]),
+            authoredRow(now: now, repo: "acme/api", number: 4229, title: "Add audit log pagination", head: "audit-pagination",
+                        days: 2, stageAge: 0, stage: .merged, track: Track(checks: .passed, reviews: .approved, merge: .merged),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved)]),
+        ]
+    }
+
+    private static func authoredRow(now: Date, repo: String, number: Int, title: String, head: String, days: Int,
+                                    stageAge: TimeInterval, stage: Stage, track: Track, reviewers: [ReviewerState] = [],
+                                    counts: CheckCounts = CheckCounts(), failing: [String] = [], comments: Int = 0,
+                                    feedback: String? = nil, feedbackAuthor: String? = nil, diff: DiffStat? = nil) -> AuthoredRow {
+        AuthoredRow(pr: AuthoredPR(
+            prID: "PR_authored_sample_\(number)", repo: repo, title: title, headRef: head, baseRef: "main", number: number,
+            url: URL(string: "https://github.com/\(repo)/pull/\(number)")!, createdAt: now.addingTimeInterval(-Double(days) * 86_400),
+            stage: stage, stageSince: now.addingTimeInterval(-stageAge), track: track, reviewers: reviewers,
+            failingChecks: failing, checkCounts: counts, commentCount: comments, latestFeedback: feedback,
+            feedbackAuthor: feedbackAuthor, diff: diff, autoMergeAllowed: stage == .runningApproved || stage == .ready,
+            defaultMergeMethod: "SQUASH"))
+    }
+
     /// A two-line title for the hover card.
     public static func longTitle(now: Date) -> PRRow {
         row(now: now, id: "PR_e", repo: "acme/api", number: 4302,

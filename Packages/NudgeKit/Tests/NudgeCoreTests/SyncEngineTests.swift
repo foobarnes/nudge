@@ -23,12 +23,13 @@ import Testing
                events: [requested("RRE_t", "2026-01-05T10:00:00Z", team("acme", "backend"))])
     }
 
-    func engine(tokens: FakeTokens = FakeTokens(), _ handler: @escaping FakeTransport.Handler)
+    func engine(tokens: FakeTokens = FakeTokens(), authored: Bool = false, _ handler: @escaping FakeTransport.Handler)
         -> (SyncEngine, FakeTransport) {
         let transport = FakeTransport(handler)
         let clock = clock, updates = updates
         let engine = SyncEngine(tokens: tokens, client: GitHubClient(transport: transport, now: { clock.now }),
-                                now: { clock.now }, deliver: { updates.append($0) })
+                                now: { clock.now }, authoredOptions: { authored ? .init(includeDrafts: false) : nil },
+                                deliver: { updates.append($0) })
         return (engine, transport)
     }
 
@@ -44,6 +45,7 @@ import Testing
         guard case let .synced(result) = try #require(updates.all.first) else { Issue.record("no sync"); return }
         #expect(result.snapshot.prs.map(\.via) == [.team(org: "acme", slug: "backend")])
         #expect(result.snapshot.isComplete)
+        #expect(await transport.count("Authored") == 0)
         #expect(result.snapshot.fetchedAt == clock.now)
         #expect(result.orgs == ["acme"])
 
@@ -53,6 +55,129 @@ import Testing
         clock.advance(3600)
         await engine.trigger(.timer)
         #expect(await transport.count("Teams") == 2, "refreshed hourly")
+    }
+
+    @Test func authoredFailureKeepsReviewSyncAndLastAuthoredStages() async throws {
+        let failing = Mutex(false)
+        let viewer = Mutex("octocat")
+        let (engine, _) = engine(authored: true) { op, _, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(viewer: viewer.withLock { $0 }, nodes: [Self.pr()]))
+            case "Teams": return .data(teamsPage([("acme", ["backend"])]))
+            case "Authored":
+                if failing.withLock({ $0 }) { return FakeResponse(status: 429, json: [:]) }
+                return .data(waitingPage(nodes: [try Self.authoredNode("noReviewer")]))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        await engine.trigger(.launch)
+        failing.withLock { $0 = true }
+        clock.advance(15)
+        await engine.trigger(.timer)
+        guard case let .synced(result) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(result.snapshot.prs.count == 1)
+        #expect(result.snapshot.reviewsAreComplete)
+        #expect(!result.snapshot.isComplete)
+        #expect(!result.snapshot.authoredIsComplete)
+        #expect(result.snapshot.authored.map(\.stage) == [.noReviewer])
+        #expect(result.notice != nil)
+
+        viewer.withLock { $0 = "alice" }
+        clock.advance(15)
+        await engine.trigger(.timer)
+        guard case let .synced(switched) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(switched.viewer == "alice")
+        #expect(switched.snapshot.authored.isEmpty)
+    }
+
+    @Test func disappearanceLooksUpOnlyMissingPRsAndKeepsMergedForFiveSeconds() async throws {
+        let disappeared = Mutex(false)
+        let (engine, transport) = engine(authored: true) { op, _, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored":
+                if disappeared.withLock({ $0 }) { return .data(waitingPage(nodes: [])) }
+                var second = try Self.authoredNode("draft")
+                second["id"] = "PR_draft"
+                var third = try Self.authoredNode("ready")
+                third["id"] = "PR_closed"
+                return .data(waitingPage(nodes: [try Self.authoredNode("ready"), second, third]))
+            case "AuthoredStates": return .data(["nodes": [["id": "PR_512", "state": "MERGED"],
+                                                            ["id": "PR_draft", "state": "CLOSED"],
+                                                            ["id": "PR_closed", "state": "CLOSED"]]])
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        await engine.trigger(.launch)
+        guard case let .synced(initial) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(initial.snapshot.authored.map(\.id) == ["PR_512", "PR_closed"])
+        disappeared.withLock { $0 = true }
+        clock.advance(15)
+        await engine.trigger(.timer)
+        guard case let .synced(merged) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(merged.snapshot.authored.map(\.stage) == [.merged])
+        #expect(merged.snapshot.authored.first?.stageSince == clock.now)
+        clock.advance(4)
+        await engine.trigger(.wake)
+        guard case let .synced(stillMerged) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(stillMerged.snapshot.authored.map(\.stage) == [.merged])
+        clock.advance(1)
+        await engine.trigger(.wake)
+        guard case let .synced(expired) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(expired.snapshot.authored.isEmpty)
+        #expect(await transport.count("AuthoredStates") == 1)
+    }
+
+    @Test func cappedAuthoredSearchReportsItsOwnLimitAndKeepsReviewResultsComplete() async throws {
+        let (engine, transport) = engine(authored: true) { op, vars, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: [Self.pr()]))
+            case "Teams": return .data(teamsPage([("acme", ["backend"])]))
+            case "Authored": return .data(waitingPage(nodes: [], next: (vars["cursor"] ?? "p0") + "+"))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        await engine.trigger(.launch)
+        guard case let .synced(result) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        #expect(result.snapshot.prs.count == 1)
+        #expect(result.snapshot.reviewsAreComplete)
+        #expect(!result.snapshot.authoredIsComplete)
+        #expect(!result.capped, "the review list's cap notice says 200+ results")
+        #expect(result.notice?.message == "Some of your PRs may be missing.")
+        #expect(await transport.count("Authored") == 4)
+        #expect(await transport.count("AuthoredStates") == 0)
+    }
+
+    @Test func expensivePagesSlowPeriodicAuthoredSyncAndManualAndWakeStillRefresh() async {
+        let (engine, transport) = engine(authored: true) { op, _, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored":
+                var response = waitingPage(nodes: [])
+                response["rateLimit"] = ["cost": 21, "remaining": 4500]
+                return .data(response)
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        await engine.trigger(.launch)
+        for _ in 0..<4 {
+            clock.advance(15)
+            await engine.trigger(.timer)
+        }
+        #expect(await transport.count("Waiting") == 5)
+        #expect(await transport.count("Authored") == 2)
+        await engine.trigger(.manual)
+        await engine.trigger(.wake)
+        #expect(await transport.count("Authored") == 4)
+    }
+
+    private static func authoredNode(_ stage: String) throws -> JSON {
+        let data = try Data(contentsOf: fixtureURL("authored-stages.json"))
+        let fixtures = try #require(JSONSerialization.jsonObject(with: data) as? [String: JSON])
+        let base = try #require(fixtures["base"])
+        return try base.merging(#require(fixtures[stage])) { _, value in value }
     }
 
     @Test func accountSwitchRefetchesTeams() async {
