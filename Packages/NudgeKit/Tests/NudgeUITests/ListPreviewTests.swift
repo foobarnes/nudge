@@ -64,6 +64,10 @@ enum SettingsCoverage {
         "displayMode", "launchAtLogin", "showInDock", "jiggleOnNewRequests", "soundOnNewRequests", "workHours",
         "thresholds", "terminalApp", "defaultSnooze", "lastCustomSnoozeText", "orgRules", "repoRules", "actions",
         "allowedURLSchemes",
+        // P1 persists these settings. Authored views and their preview coverage arrive in later phases.
+        "trackAuthored", "listOpensOn", "placeAuthored", "showWaitingOnOthers", "includeDrafts", "authoredDetail",
+        "filters", "pillLayout", "menuBarCount", "authoredAlerts", "combineAuthoredUpdates", "authoredReminder",
+        "allowMergeFromBanners", "authoredOrgRules", "authoredRepoRules",
     ]
 }
 

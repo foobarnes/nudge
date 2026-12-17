@@ -5,7 +5,7 @@ import Foundation
 final class NudgeController: NudgeEngine {
     enum Source {
         case github(TokenProviding, GitHubClient)
-        /// DEBUG fixture mode: a JSON file of synthetic requests stands in for GitHub.
+        /// DEBUG fixture mode: a JSON file of synthetic PRs stands in for GitHub.
         case fixture(URL)
     }
 
@@ -21,12 +21,14 @@ final class NudgeController: NudgeEngine {
     private let fixedCalendar: Calendar?
     private var engine: SyncEngine?
     private var tickTask: Task<Void, Never>?
+    private var mergedExpiryTask: Task<Void, Never>?
     private var login: String?
     private var requests = RequestState()
     private var prs: [WaitingPR] = []
+    private var authored: [AuthoredPR] = []
     private var viewerOrgs: [String] = []
     private var lastSync: Date?
-    private var fixtureSnapshot: [WaitingPR]?
+    private var fixtureSnapshot: FixtureLoader.Fixture?
     private var problemNotified = false
 
     /// `calendar` pins a time zone for tests; otherwise the current system calendar is read on every use.
@@ -47,7 +49,9 @@ final class NudgeController: NudgeEngine {
             loadFixture(url)
         case let .github(tokens, client):
             guard engine == nil else { return }
-            let engine = SyncEngine(tokens: tokens, client: client) { [weak self] update in await self?.apply(update) }
+            let engine = SyncEngine(tokens: tokens, client: client, authoredOptions: { [weak self] in
+                await self?.authoredSyncOptions
+            }) { [weak self] update in await self?.apply(update) }
             self.engine = engine
             Task { await engine.start() }
         }
@@ -55,6 +59,8 @@ final class NudgeController: NudgeEngine {
     }
 
     func stop() {
+        mergedExpiryTask?.cancel()
+        mergedExpiryTask = nil
         tickTask?.cancel()
         tickTask = nil
         if let engine { Task { await engine.stop() } }
@@ -92,13 +98,28 @@ final class NudgeController: NudgeEngine {
     }
 
     func updateSettings(_ change: (inout NudgeSettings) -> Void) {
+        let previous = authoredSyncOptions
         change(&state.settings)
         store.save(state.settings)
+        if previous != authoredSyncOptions {
+            if let fixtureSnapshot { applyFixture(fixtureSnapshot); return }
+            if !state.settings.trackAuthored {
+                authored = []
+                state.newAuthoredIDs = []
+                state.authoredIsComplete = true
+            }
+            if let engine { Task { await engine.trigger(.wake) } }
+        }
         tick()
     }
 
     func row(withID rowID: String) -> PRRow? {
         state.rows.first { $0.id == rowID } ?? state.snoozedRows.first { $0.id == rowID }
+    }
+
+    private var authoredSyncOptions: SyncEngine.AuthoredOptions? {
+        guard state.settings.trackAuthored else { return nil }
+        return SyncEngine.AuthoredOptions(includeDrafts: state.settings.includeDrafts)
     }
 
     // MARK: Sync results
@@ -108,6 +129,10 @@ final class NudgeController: NudgeEngine {
         case let .synced(result):
             if login != result.viewer { switchAccount(to: result.viewer) }
             prs = result.snapshot.prs
+            if state.settings.trackAuthored {
+                authored = result.snapshot.authored
+                state.authoredIsComplete = result.snapshot.authoredIsComplete
+            }
             viewerOrgs = result.orgs
             lastSync = result.snapshot.fetchedAt
             problemNotified = false
@@ -121,6 +146,7 @@ final class NudgeController: NudgeEngine {
             tick()
             onSnapshot?(result.snapshot)
         case let .failed(error):
+            state.authoredIsComplete = !state.settings.trackAuthored
             state.status = .stale(lastSync: lastSync, problem: error.problem)
             if error == .notLoggedIn, !problemNotified {
                 problemNotified = true
@@ -132,22 +158,28 @@ final class NudgeController: NudgeEngine {
 
     private func switchAccount(to viewer: String) {
         if let login { store.save(requests, login: login) }
+        authored = []
+        state.newAuthoredIDs = []
         login = viewer
         requests = store.loadState(login: viewer)
     }
 
     private func loadFixture(_ url: URL) {
         do {
-            let prs = try FixtureLoader.load(url, now: now())
-            fixtureSnapshot = prs
-            applyFixture(prs)
+            let fixture = try FixtureLoader.load(url, now: now())
+            fixtureSnapshot = fixture
+            applyFixture(fixture)
         } catch {
             apply(.failed(.badResponse("fixture: \(error.localizedDescription)")))
         }
     }
 
-    private func applyFixture(_ prs: [WaitingPR]) {
-        let snapshot = SyncSnapshot(prs: prs, isComplete: true, fetchedAt: now())
+    private func applyFixture(_ fixture: FixtureLoader.Fixture) {
+        let stamp = now()
+        let authored = state.settings.trackAuthored ? fixture.authored.filter {
+            (state.settings.includeDrafts || !$0.isDraft) && ($0.mergedExpiry.map { $0 > stamp } ?? true)
+        } : []
+        let snapshot = SyncSnapshot(prs: fixture.reviews, isComplete: true, fetchedAt: stamp, authored: authored)
         apply(.synced(SyncResult(snapshot: snapshot, viewer: Self.fixtureViewer, orgs: [], capped: false, notice: nil)))
     }
 
@@ -212,8 +244,34 @@ final class NudgeController: NudgeEngine {
         if stillNew != state.newRowIDs { state.newRowIDs = stillNew }
         state.isOffHours = !settings.workHours.weekdays.isEmpty
             && !WorkTime.isWorking(at: now, config: settings.workHours, calendar: calendar)
+        rebuildAuthored(at: now)
         state.viewerLogin = login
         state.knownOrgs = knownOrgs()
+    }
+
+    private func rebuildAuthored(at stamp: Date) {
+        mergedExpiryTask?.cancel()
+        mergedExpiryTask = nil
+        let settings = state.settings
+        guard settings.trackAuthored else {
+            if !state.authoredRows.isEmpty { state.authoredRows = [] }
+            return
+        }
+        authored.removeAll { $0.mergedExpiry.map { $0 <= stamp } == true }
+        let prs = authored.filter { settings.includeDrafts || !$0.isDraft }
+        let rows = prs.compactMap { pr -> AuthoredRow? in
+            let level = RuleResolver.level(repo: pr.repo, orgRules: settings.authoredOrgRules,
+                                           repoRules: settings.authoredRepoRules)
+            return level == .hidden ? nil : AuthoredRow(pr: pr, level: level)
+        }
+        if rows != state.authoredRows { state.authoredRows = rows }
+        guard let expiry = authored.compactMap(\.mergedExpiry).min() else { return }
+        mergedExpiryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(expiry.timeIntervalSince(stamp))) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.rebuildAuthored(at: self.now())
+        }
     }
 
     private static func oldestFirst(_ a: PRRow, _ b: PRRow) -> Bool {

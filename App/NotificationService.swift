@@ -76,7 +76,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     func reconcileReviewNotifications(with snapshot: SyncSnapshot) {
         reviewCleanup?.cancel()
         reviewCleanup = nil
-        guard snapshot.isComplete else { return }
+        guard snapshot.reviewsAreComplete else { return }
 
         let waiting = Set(snapshot.prs.map { $0.url.absoluteString })
         reviewCleanup = Task {

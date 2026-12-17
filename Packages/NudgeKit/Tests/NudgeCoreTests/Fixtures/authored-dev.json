@@ -1,0 +1,341 @@
+{
+  "reviews": [
+    {
+      "repo": "acme/api",
+      "number": 4188,
+      "title": "Rate-limit retries for webhooks",
+      "author": "alice",
+      "headRef": "webhook-retries",
+      "via": "direct",
+      "requestedBy": "alice",
+      "secondsAgo": 93600
+    },
+    {
+      "repo": "acme/api",
+      "number": 4211,
+      "title": "Fix token refresh race",
+      "author": "bo",
+      "headRef": "fix-refresh",
+      "via": "direct",
+      "requestedBy": "bo",
+      "secondsAgo": 18000
+    },
+    {
+      "repo": "acme/web",
+      "number": 930,
+      "title": "Export reports to CSV",
+      "author": "carmen",
+      "headRef": "csv-export",
+      "via": "direct",
+      "requestedBy": "carmen",
+      "secondsAgo": 3600
+    },
+    {
+      "repo": "acme/infra",
+      "number": 88,
+      "title": "Bump build dependencies",
+      "author": "bo",
+      "headRef": "bump-deps",
+      "via": "acme/backend",
+      "requestedBy": "bo",
+      "secondsAgo": 1260
+    }
+  ],
+  "authored": [
+    {
+      "repo": "tinyparse/tinyparse",
+      "number": 512,
+      "title": "Handle CRLF line endings in the tokenizer",
+      "stage": "failing",
+      "openedSecondsAgo": 432000,
+      "stageSecondsAgo": 2400,
+      "track": {
+        "checks": "failed",
+        "reviews": "partial",
+        "merge": "blocked"
+      },
+      "headRef": "octocat/crlf-tokens",
+      "reviewers": [
+        {
+          "login": "bo",
+          "verdict": "approved",
+          "isTeam": false
+        },
+        {
+          "login": "carmen",
+          "verdict": "commented",
+          "isTeam": false
+        }
+      ],
+      "failingChecks": [
+        "lint",
+        "test (windows-latest)"
+      ],
+      "checkCounts": {
+        "failed": 2,
+        "total": 14,
+        "running": 0
+      },
+      "additions": 31,
+      "deletions": 8,
+      "files": 3
+    },
+    {
+      "repo": "acme/api",
+      "number": 4219,
+      "title": "API-198: Retry backoff for S3 uploads",
+      "stage": "changes",
+      "openedSecondsAgo": 259200,
+      "stageSecondsAgo": 72000,
+      "track": {
+        "checks": "passed",
+        "reviews": "changes",
+        "merge": "blocked"
+      },
+      "reviewers": [
+        {
+          "login": "alice",
+          "verdict": "changes",
+          "isTeam": false
+        }
+      ],
+      "feedbackAuthor": "alice",
+      "latestFeedback": "Backoff should cap at 30s; see inline.",
+      "additions": 203,
+      "deletions": 57,
+      "files": 7
+    },
+    {
+      "repo": "acme/api",
+      "number": 4230,
+      "title": "Add audit log export",
+      "stage": "ready",
+      "openedSecondsAgo": 172800,
+      "stageSecondsAgo": 120,
+      "track": {
+        "checks": "passed",
+        "reviews": "approved",
+        "merge": "mergeable"
+      },
+      "reviewers": [
+        {
+          "login": "bo",
+          "verdict": "approved",
+          "isTeam": false
+        },
+        {
+          "login": "dana",
+          "verdict": "approved",
+          "isTeam": false
+        }
+      ],
+      "checkCounts": {
+        "failed": 0,
+        "total": 14,
+        "running": 0
+      },
+      "additions": 86,
+      "deletions": 12,
+      "files": 4,
+      "autoMergeAllowed": true,
+      "defaultMergeMethod": "SQUASH"
+    },
+    {
+      "repo": "widgets-inc/web",
+      "number": 941,
+      "title": "Docs for the new auth flow",
+      "stage": "inReview",
+      "openedSecondsAgo": 86400,
+      "stageSecondsAgo": 10800,
+      "track": {
+        "checks": "passed",
+        "reviews": "pending",
+        "merge": "blocked"
+      },
+      "reviewers": [
+        {
+          "login": "bo",
+          "verdict": "pending",
+          "isTeam": false
+        },
+        {
+          "login": "carmen",
+          "verdict": "pending",
+          "isTeam": false
+        }
+      ]
+    },
+    {
+      "repo": "acme/infra",
+      "number": 97,
+      "title": "Speed up the CI cache",
+      "stage": "runningApproved",
+      "openedSecondsAgo": 86400,
+      "stageSecondsAgo": 360,
+      "track": {
+        "checks": "running",
+        "reviews": "approved",
+        "merge": "blocked"
+      },
+      "reviewers": [
+        {
+          "login": "dana",
+          "verdict": "approved",
+          "isTeam": false
+        }
+      ],
+      "checkCounts": {
+        "failed": 0,
+        "total": 12,
+        "running": 3
+      },
+      "autoMergeAllowed": true
+    },
+    {
+      "repo": "acme/infra",
+      "number": 98,
+      "title": "Speed up dependency downloads",
+      "stage": "running",
+      "openedSecondsAgo": 86400,
+      "stageSecondsAgo": 120,
+      "track": {
+        "checks": "running",
+        "reviews": "comments",
+        "merge": "blocked"
+      },
+      "checkCounts": {
+        "failed": 0,
+        "total": 12,
+        "running": 3
+      }
+    },
+    {
+      "repo": "acme/api",
+      "number": 4231,
+      "title": "Cache parsed headers between requests",
+      "stage": "comments",
+      "openedSecondsAgo": 172800,
+      "stageSecondsAgo": 1800,
+      "track": {
+        "checks": "passed",
+        "reviews": "comments",
+        "merge": "mergeable"
+      },
+      "reviewers": [
+        {
+          "login": "carmen",
+          "verdict": "commented",
+          "isTeam": false
+        }
+      ],
+      "feedbackAuthor": "carmen",
+      "latestFeedback": "Could we keep the original casing?",
+      "commentCount": 3
+    },
+    {
+      "repo": "acme/infra",
+      "number": 99,
+      "title": "Split the config loader",
+      "stage": "conflict",
+      "openedSecondsAgo": 172800,
+      "stageSecondsAgo": 3600,
+      "track": {
+        "checks": "passed",
+        "reviews": "pending",
+        "merge": "conflict"
+      },
+      "files": 3
+    },
+    {
+      "repo": "tinyparse/tinyparse",
+      "number": 514,
+      "title": "Add a --json flag to the CLI",
+      "stage": "noReviewer",
+      "openedSecondsAgo": 86400,
+      "stageSecondsAgo": 86400,
+      "track": {
+        "checks": "passed",
+        "reviews": "none",
+        "merge": "blocked"
+      }
+    },
+    {
+      "repo": "acme/api",
+      "number": 4232,
+      "title": "Document the webhook payload",
+      "stage": "partial",
+      "openedSecondsAgo": 86400,
+      "stageSecondsAgo": 1200,
+      "track": {
+        "checks": "passed",
+        "reviews": "partial",
+        "merge": "blocked"
+      },
+      "reviewers": [
+        {
+          "login": "bo",
+          "verdict": "approved",
+          "isTeam": false
+        },
+        {
+          "login": "acme/backend",
+          "verdict": "pending",
+          "isTeam": true
+        }
+      ]
+    },
+    {
+      "repo": "octocat/tools",
+      "number": 12,
+      "title": "Experiment with a faster parser",
+      "stage": "draft",
+      "openedSecondsAgo": 86400,
+      "stageSecondsAgo": 86400,
+      "track": {
+        "checks": "none",
+        "reviews": "none",
+        "merge": "blocked"
+      }
+    },
+    {
+      "repo": "acme/api",
+      "number": 4233,
+      "title": "Update the deploy manifest",
+      "stage": "blocked",
+      "openedSecondsAgo": 172800,
+      "stageSecondsAgo": 10800,
+      "track": {
+        "checks": "passed",
+        "reviews": "approved",
+        "merge": "blocked"
+      },
+      "reviewers": [
+        {
+          "login": "bo",
+          "verdict": "approved",
+          "isTeam": false
+        }
+      ]
+    },
+    {
+      "repo": "acme/api",
+      "number": 4229,
+      "title": "Add audit log pagination",
+      "stage": "merged",
+      "openedSecondsAgo": 172800,
+      "stageSecondsAgo": 0,
+      "track": {
+        "checks": "passed",
+        "reviews": "approved",
+        "merge": "merged"
+      },
+      "reviewers": [
+        {
+          "login": "bo",
+          "verdict": "approved",
+          "isTeam": false
+        }
+      ]
+    }
+  ]
+}
