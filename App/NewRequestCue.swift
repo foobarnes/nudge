@@ -28,6 +28,10 @@ final class NewRequestCue {
             if isLooking() { return self.state.acknowledgeNewRows() }
             self.arrived()
         }
+        observeChanges({ [state] in state.newAuthoredPulse }) { [weak self] _ in
+            // Authored banners provide their own sound. Pill-only cues must stay quiet.
+            if isLooking() { self?.state.newAuthoredIDs = [] }
+        }
         observeChanges({ [state] in state.hasNewRows }) { [weak self] hasNew in
             if !hasNew { self?.reminderTask?.cancel() }
         }

@@ -1,0 +1,192 @@
+import Foundation
+import Testing
+@testable import NudgeCore
+
+struct AuthoredNotificationPlannerTests {
+    private let now = Date(timeIntervalSince1970: 1_797_526_800) // Thursday, 17:00 UTC
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    private var defaults: NudgeSettings {
+        var settings = NudgeSettings()
+        settings.trackAuthored = true
+        settings.workHours = WorkHoursConfig(weekdays: [2, 3, 4, 5, 6], startMinute: 9 * 60, endMinute: 18 * 60)
+        return settings
+    }
+
+    @Test(arguments: AuthoredEvent.allCases, AlertLevel.allCases)
+    func eachEventRespectsItsAlertChoice(event: AuthoredEvent, level: AlertLevel) {
+        let (stage, title): (Stage, String) = switch event {
+        case .checksFailed: (.failing, "2 checks failed")
+        case .changesRequested: (.changes, "alice requested changes")
+        case .comments: (.comments, "alice left 3 comments")
+        case .conflict: (.conflict, "Conflicts with main")
+        case .ready: (.ready, "Ready to merge")
+        case .noReviewer: (.noReviewer, "Nobody is reviewing")
+        case .approvalProgress: (.partial, "alice approved")
+        case .merged: (.merged, "Merged")
+        }
+        var settings = defaults
+        settings.authoredAlerts[event] = level
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([pr(.inReview)], at: now, settings: settings, calendar: calendar)
+        let result = planner.ingest([pr(stage)], at: now, settings: settings, calendar: calendar)
+        #expect(result.cueIDs == (level == .off ? [] : ["pr-1"]))
+        #expect(result.banners.map(\.title) == (level == .banner ? [title] : []))
+        if level == .banner {
+            let detail: String? = switch event {
+            case .checksFailed: "lint, test"
+            case .changesRequested, .comments: "“First line”"
+            case .conflict: "4 files"
+            case .ready: "Approved by alice · 14 checks passed"
+            default: nil
+            }
+            #expect(result.banners.first?.body == "acme/api#1 · PR 1" + (detail.map { "\n" + $0 } ?? ""))
+        }
+        let unchanged = planner.ingest([pr(stage)], at: now, settings: settings, calendar: calendar)
+        #expect(unchanged.cueIDs.isEmpty && unchanged.banners.isEmpty)
+    }
+
+    @Test func hiddenAndSilentFollowRepoOverridesWithoutAffectingReviews() {
+        var settings = defaults
+        settings.orgRules["acme"] = .hidden // Applies only to review requests.
+        settings.authoredOrgRules["ACME"] = .hidden
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([], at: now, settings: settings, calendar: calendar)
+        let hidden = planner.ingest([pr(.failing)], at: now, settings: settings, calendar: calendar)
+        #expect(hidden.cueIDs.isEmpty && hidden.banners.isEmpty)
+        settings.authoredRepoRules["acme/api"] = .silent
+        let silent = planner.ingest([pr(.changes)], at: now, settings: settings, calendar: calendar)
+        #expect(silent.cueIDs == ["pr-1"] && silent.banners.isEmpty)
+        settings.authoredRepoRules["acme/api"] = .notify
+        let notify = planner.ingest([pr(.ready)], at: now, settings: settings, calendar: calendar)
+        #expect(notify.banners.map(\.title) == ["Ready to merge"])
+    }
+
+    @Test func combiningOrdersUrgentPRsAndCarriesAllTargets() {
+        var settings = defaults
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([], at: now, settings: settings, calendar: calendar)
+        let combined = planner.ingest([pr(.ready, 3), pr(.failing), pr(.changes, 2)], at: now,
+                                      settings: settings, calendar: calendar)
+        #expect(combined.banners.map(\.title) == ["3 of your PRs need you"])
+        #expect(combined.banners.first?.body == "Checks failed on #1 · changes requested on #2 · #3 is ready to merge")
+        #expect(combined.banners.first?.authoredStages == ["pr-1": .failing, "pr-2": .changes, "pr-3": .ready])
+        settings.combineAuthoredUpdates = false
+        _ = planner.ingest([], at: now, settings: settings, calendar: calendar)
+        let separate = planner.ingest([pr(.ready, 3), pr(.failing)], at: now, settings: settings, calendar: calendar)
+        #expect(separate.banners.map(\.rowID) == ["pr-1", "pr-3"])
+        #expect(separate.banners.first?.body == "acme/api#1 · PR 1\nlint, test")
+    }
+
+    @Test func offHoursUpdatesWaitAndRemindersCountOnlyWorkTime() {
+        let settings = defaults
+        let evening = now.addingTimeInterval(2 * 3600)
+        let morning = now.addingTimeInterval(16 * 3600)
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([pr(.inReview)], at: now, settings: settings, calendar: calendar)
+        let offHours = planner.ingest([pr(.failing)], at: evening, settings: settings, calendar: calendar)
+        #expect(offHours.cueIDs.isEmpty && offHours.banners.isEmpty)
+        #expect(planner.tick(at: morning, settings: settings, calendar: calendar).banners.map(\.title) == ["2 checks failed"])
+        #expect(planner.tick(at: morning.addingTimeInterval(7 * 3600), settings: settings, calendar: calendar).banners.isEmpty)
+        let due = morning.addingTimeInterval(8 * 3600)
+        #expect(planner.tick(at: due, settings: settings, calendar: calendar).banners.map(\.title) == ["Still your move · 8h of work time"])
+        #expect(planner.tick(at: due, settings: settings, calendar: calendar).banners.isEmpty)
+        let monday = due.addingTimeInterval(3 * 86_400 - 3600)
+        #expect(planner.tick(at: monday, settings: settings, calendar: calendar).banners.map(\.title) == ["Still your move · 8h of work time"])
+    }
+
+    @Test func noReviewerWaitsOneHourAfterOpening() {
+        let settings = defaults
+        var planner = AuthoredNotificationPlanner()
+        let opened = pr(.noReviewer, createdAt: now.addingTimeInterval(-1800))
+        let first = planner.ingest([opened], at: now, settings: settings, calendar: calendar)
+        #expect(first.cueIDs.isEmpty)
+        let due = planner.tick(at: now.addingTimeInterval(1800), settings: settings, calendar: calendar)
+        #expect(due.cueIDs == [opened.id] && due.banners.isEmpty)
+    }
+
+    @MainActor @Test func muteAndSnoozeSuppressCountsAndMuteEndsAtStageChange() throws {
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+                                         source: .fixture(fixtureURL("zero-prs.json")), now: { now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ stage: Stage, viewer: String = "octocat", complete: Bool = true) {
+            controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: now,
+                authored: [pr(stage)], authoredIsComplete: complete), viewer: viewer, orgs: [], capped: false, notice: nil)))
+        }
+        sync(.failing)
+        let row = try #require(controller.state.authoredNeedsYou.first)
+        controller.mute(row)
+        sync(.failing)
+        #expect(controller.state.authoredNeedsYou.isEmpty)
+        #expect(controller.state.authoredWaiting.map(\.id) == [row.id])
+        #expect(posted.isEmpty)
+        sync(.changes, complete: false)
+        #expect(posted.isEmpty)
+        sync(.changes)
+        #expect(controller.state.authoredNeedsYou.map(\.id) == [row.id])
+        #expect(posted.map(\.title) == ["alice requested changes"])
+        #expect(controller.state.newAuthoredIDs == [row.id])
+        controller.snoozeAuthored(try #require(controller.state.authoredNeedsYou.first), .minutes(60))
+        sync(.ready)
+        #expect(controller.state.authoredNeedsYou.isEmpty)
+        #expect(controller.state.newAuthoredIDs.isEmpty)
+        #expect(posted.count == 1)
+        sync(.ready, viewer: "another-viewer")
+        #expect(controller.state.authoredNeedsYou.map(\.id) == [row.id])
+        #expect(posted.count == 1, "A new account seeds independently")
+    }
+
+    @MainActor @Test func authoredBannerActionsUseOnlyMatchingCurrentRows() {
+        let row = AuthoredRow(pr: pr(.ready))
+        let suppressed = AuthoredRow(pr: pr(.ready), isSuppressed: true)
+        let stale = AuthoredRow(pr: pr(.inReview))
+        var log: [String] = []
+        var intents = NudgeIntents(startReview: { _, _ in Issue.record("Routed into the review lane") })
+        intents.mute = { log.append("mute \($0.id)") }
+        intents.runFix = { row, action in log.append("fix \(row.id)"); #expect(action == nil) }
+        intents.snoozeAuthored = { row, option in
+            #expect(row.id == "pr-1")
+            switch option {
+            case .minutes(60): log.append("snooze hour")
+            case .untilTomorrow: log.append("snooze tomorrow")
+            default: Issue.record("Unexpected snooze: \(option)")
+            }
+        }
+        let stages = [row.id: Stage.ready]
+        for action in [AuthoredBanner.Action.mute, .runActions, .snooze1h, .snoozeTomorrow] {
+            action.perform(rowID: row.id, stages: stages, rows: [stale], intents: intents)
+            action.perform(rowID: row.id, stages: stages, rows: [suppressed], intents: intents)
+            action.perform(rowID: row.id, stages: stages, rows: [row], intents: intents)
+        }
+        #expect(log == ["mute pr-1", "fix pr-1", "snooze hour", "snooze tomorrow"])
+    }
+
+    @Test func deliveredAuthoredBannersAreObsoleteWhenAnyTargetMovesOn() {
+        let targets: [String: Stage] = ["pr-1": .ready, "pr-2": .changes]
+        let ready = AuthoredRow(pr: pr(.ready))
+        let changes = AuthoredRow(pr: pr(.changes, 2))
+        #expect(AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [ready, changes])))
+        #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [changes])))
+        let waiting = AuthoredRow(pr: pr(.inReview))
+        #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [waiting, changes])))
+        let silent = AuthoredRow(pr: pr(.ready), level: .silent)
+        #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [silent, changes])))
+    }
+
+    private func pr(_ stage: Stage, _ number: Int = 1, createdAt: Date? = nil,
+                    approvers: [String] = ["alice"]) -> AuthoredPR {
+        AuthoredPR(prID: "pr-\(number)", repo: "acme/api", title: "PR \(number)", headRef: "feature",
+                   baseRef: "main", number: number, url: URL(string: "https://github.com/acme/api/pull/\(number)")!,
+                   createdAt: createdAt ?? now.addingTimeInterval(-7200), stage: stage, stageSince: now,
+                   reviewers: stage == .inReview ? [] : approvers.map { ReviewerState(login: $0, verdict: .approved) },
+                   failingChecks: ["lint", "test"], checkCounts: CheckCounts(failed: 2, total: 14), commentCount: 3,
+                   latestFeedback: "First line\nsecond line", feedbackAuthor: "alice",
+                   diff: DiffStat(additions: 8, deletions: 1, files: 4))
+    }
+}

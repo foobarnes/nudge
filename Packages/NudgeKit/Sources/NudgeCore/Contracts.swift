@@ -364,9 +364,13 @@ public struct AuthoredRow: Identifiable, Hashable, Sendable {
     public let pr: AuthoredPR
     public let level: NotifyLevel
 
-    public init(pr: AuthoredPR, level: NotifyLevel = .notify) {
+    public let isSuppressed: Bool
+    public var needsYou: Bool { pr.stage.isYourMove && !isSuppressed }
+
+    public init(pr: AuthoredPR, level: NotifyLevel = .notify, isSuppressed: Bool = false) {
         self.pr = pr
         self.level = level
+        self.isSuppressed = isSuppressed
     }
 }
 
@@ -444,11 +448,14 @@ public final class NudgeState {
     public internal(set) var authoredIsLoading = false
     public internal(set) var hasHiddenAuthoredRows = false
     public var newAuthoredIDs: Set<String> = []
+    /// Incremented once per authored plan with a visual cue, even if the same PR changes twice.
+    public var newAuthoredPulse = 0
     public var listFilter: ListFilterMode = .all
     public var status: SyncStatus = .starting
     public var isOffHours = false
     public var settings = NudgeSettings()
     public var knownOrgs: [OrgSummary] = []
+    public var authoredOrgs: [OrgSummary] = []
     public var viewerLogin: String?
     /// Incremented once per new-request banner; views bounce on change.
     public var newRequestPulse = 0
@@ -469,8 +476,8 @@ public final class NudgeState {
 
     public init() {}
 
-    public var authoredNeedsYou: [AuthoredRow] { authoredRows.filter { $0.pr.stage.isYourMove } }
-    public var authoredWaiting: [AuthoredRow] { authoredRows.filter { !$0.pr.stage.isYourMove } }
+    public var authoredNeedsYou: [AuthoredRow] { authoredRows.filter(\.needsYou) }
+    public var authoredWaiting: [AuthoredRow] { authoredRows.filter { !$0.needsYou } }
     public var oldest: PRRow? { rows.first }
     /// `rows` in the list's order, under Settings' Sort by and Group by.
     public var groups: [RowGroup] { RowArrangement.arrange(rows, sort: settings.sortBy, group: settings.groupBy) }
@@ -480,6 +487,7 @@ public final class NudgeState {
     /// The user has looked at the requests (opened the card or the dropdown).
     public func acknowledgeNewRows() {
         if !newRowIDs.isEmpty { newRowIDs = [] }
+        if !newAuthoredIDs.isEmpty { newAuthoredIDs = [] }
     }
 }
 
@@ -506,6 +514,7 @@ public struct NudgeIntents {
     /// Skips the available version, as Sparkle's own Skip This Version does.
     public var skipUpdate: @MainActor () -> Void = {}
     public var mute: @MainActor (AuthoredRow) -> Void = { _ in }
+    public var snoozeAuthored: @MainActor (AuthoredRow, SnoozeOption) -> Void = { _, _ in }
     public var runFix: @MainActor (AuthoredRow, ReviewAction.ID?) -> Void = { _, _ in }
     public var merge: @MainActor (AuthoredRow, String?) -> Void = { _, _ in }
     public var enableAutoMerge: @MainActor (AuthoredRow) -> Void = { _ in }
@@ -531,15 +540,19 @@ public struct NudgeIntents {
 // MARK: - Notifications and actions (core plans, shell performs)
 
 public struct PlannedNotification: Hashable, Sendable {
-    public enum Kind: String, Sendable { case newRequest, redReminder, authProblem, actionFailed }
+    public enum Kind: String, Sendable { case newRequest, redReminder, authProblem, actionFailed, authored }
     public let id: String           // notification identifier (requestKey for request kinds)
     public let kind: Kind
     public let title: String        // "alice requested your review"
     public let body: String         // "acme/api #4211 · Fix token refresh"
     public let rowID: String?
     public let url: URL?
-    public init(id: String, kind: Kind, title: String, body: String, rowID: String?, url: URL?) {
+    /// Each authored PR this banner describes, with the stage that made it relevant.
+    public let authoredStages: [String: Stage]
+    public init(id: String, kind: Kind, title: String, body: String, rowID: String?, url: URL?,
+                authoredStages: [String: Stage] = [:]) {
         self.id = id; self.kind = kind; self.title = title; self.body = body; self.rowID = rowID; self.url = url
+        self.authoredStages = authoredStages
     }
 }
 
@@ -610,6 +623,8 @@ public protocol NudgeEngine: AnyObject {
     func handleWake()
     func snooze(_ row: PRRow, _ option: SnoozeOption)
     func unsnooze(_ row: PRRow)
+    func mute(_ row: AuthoredRow)
+    func snoozeAuthored(_ row: AuthoredRow, _ option: SnoozeOption)
     func hide(_ row: PRRow)
     func updateSettings(_ change: (inout NudgeSettings) -> Void)
     /// Records that the notification for `rowID` was acted on (e.g. snoozed from the banner).
