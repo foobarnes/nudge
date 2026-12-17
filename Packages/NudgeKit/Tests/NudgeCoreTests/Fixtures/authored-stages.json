@@ -212,6 +212,35 @@
     "mergeable": "CONFLICTING",
     "mergeStateStatus": "DIRTY"
   },
+  "failingAfterCommentAndPush": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": { "login": "review-helper[bot]" },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "Please add a test.\nThanks.",
+          "comments": { "totalCount": 3 }
+        }
+      ]
+    },
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:20:00Z",
+            "statusCheckRollup": {
+              "state": "FAILURE",
+              "contexts": {
+                "totalCount": 1,
+                "nodes": [{ "__typename": "CheckRun", "name": "lint", "conclusion": "FAILURE" }]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
   "conflict": {
     "mergeable": "CONFLICTING",
     "mergeStateStatus": "DIRTY"

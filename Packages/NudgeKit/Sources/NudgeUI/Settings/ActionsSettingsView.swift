@@ -73,9 +73,7 @@ struct ActionsSettingsView: View {
     private func checked(for action: ReviewAction) -> Binding<Bool> {
         let action = binding(for: action)
         guard authoredEnabled else { return action.runOnStart }
-        return Binding(get: { !action.wrappedValue.runOn.isEmpty }, set: { enabled in
-            action.wrappedValue.runOn = enabled ? [.startReview] : []
-        })
+        return action.wrappedValue.runOn.isEmpty ? .constant(false) : action.runsAutomatically
     }
 
     private func addAction() {
@@ -138,6 +136,7 @@ private struct ActionCardRow: View {
             }
             Toggle(checkLabel, isOn: $isChecked)
                 .labelsHidden().toggleStyle(.checkbox)
+                .disabled(authoredEnabled && action.runOn.isEmpty)
         }
         .padding(.horizontal, authoredEnabled ? 8 : 12).padding(.vertical, 10)
         .background {
@@ -224,7 +223,8 @@ private struct ActionEditor: View {
                         Button(token) { insert(token) }
                             .buttonStyle(TokenChipStyle(outlined: ActionRendering.authoredTokenNames.contains(name)))
                     }
-                    Text("Click to insert").font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
+                    Text(authoredEnabled ? "Click to insert · outlined ones are new: review text, failing check names" : "Click to insert")
+                        .font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
                         .padding(.leading, 4)
                 }
             }

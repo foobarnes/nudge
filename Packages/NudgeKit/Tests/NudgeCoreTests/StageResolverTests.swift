@@ -5,7 +5,8 @@ import Testing
 @Suite struct StageResolverTests {
     @Test(arguments: [
         "draft", "failing", "changes", "comments", "conflict", "noReviewer", "ready",
-        "runningApproved", "partial", "inReview", "running", "blocked", "merged", "verdictAfterComment"
+        "runningApproved", "partial", "inReview", "running", "blocked", "merged", "verdictAfterComment",
+        "failingAfterCommentAndPush"
     ]) func resolvesStageFixtures(_ name: String) throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -16,8 +17,18 @@ import Testing
         let node = try decoder.decode(AuthoredNode.self, from: JSONSerialization.data(withJSONObject:
             base.merging(overrides) { _, value in value }))
         let pr = StageResolver.resolve(node, viewer: "octocat", now: iso("2026-12-17T15:00:00Z"))
-        #expect(pr.stage.rawValue == (name == "verdictAfterComment" ? "ready" : name))
+        let expectedStage = ["verdictAfterComment": "ready", "failingAfterCommentAndPush": "failing"][name] ?? name
+        #expect(pr.stage.rawValue == expectedStage)
         switch name {
+        case "failingAfterCommentAndPush":
+            #expect(pr.commentCount == 0)
+            #expect(pr.latestFeedback == nil)
+            #expect(pr.track.reviews == .none)
+            let action = ReviewAction(name: "Fix checks", symbol: "link", kind: .openURL,
+                                      template: "https://example.com/?notes={feedback}", runOn: [.fixMyPR], fixWhen: [.failing])
+            #expect(FixActions.plan(for: pr, in: [action]) == .run([action]))
+            #expect(try ActionRendering.render(action, pr: pr, allowedSchemes: [])
+                    == .url(URL(string: "https://example.com/?notes=Please%20add%20a%20test.%0AThanks.")!))
         case "failing":
             #expect(pr.failingChecks == ["lint", "test (windows-latest)"])
             #expect(pr.checkCounts == CheckCounts(failed: 2, total: 14))

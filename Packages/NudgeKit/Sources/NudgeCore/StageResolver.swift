@@ -11,7 +11,9 @@ enum StageResolver {
     static func resolve(_ node: AuthoredNode, viewer: String, now: Date) -> AuthoredPR {
         let commit = node.commits?.nodes.compactMap { $0 }.last?.commit
         let pushedAt = commit?.committedDate
-        let reviews = latestReviews(node, viewer: viewer)
+        let submitted = submittedReviews(node, viewer: viewer)
+        var seen = Set<String>()
+        let reviews = submitted.filter { seen.insert($0.login.lowercased()).inserted && $0.review.state != "DISMISSED" }
         let changes = reviews.filter { $0.review.state == "CHANGES_REQUESTED" }
         let approvals = reviews.filter { $0.review.state == "APPROVED" }
         let comments = reviews.filter {
@@ -81,6 +83,8 @@ enum StageResolver {
             return AuthoredPR.NotificationReview(author: item.login, excerpt: excerpt,
                                                  inlineCommentCount: item.review.comments?.totalCount ?? 0)
         }
+        // A push clears the comments stage, not the review text available to an action.
+        let actionFeedback = submitted.first { ["CHANGES_REQUESTED", "COMMENTED"].contains($0.review.state) }
         let track = Track(checks: checkTrack, reviews: reviewsTrack,
                           merge: stage == .merged ? .merged : conflict ? .conflict : canMerge ? .mergeable : .blocked)
         return AuthoredPR(
@@ -90,7 +94,8 @@ enum StageResolver {
             checkCounts: CheckCounts(failed: failedCount, total: rollup?.contexts.totalCount ?? 0, running: runningCount),
             commentCount: comments.reduce(0) { $0 + ($1.review.comments?.totalCount ?? 0) },
             latestFeedback: feedback?.review.bodyText,
-            feedbackAuthor: feedback?.login, labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
+            feedbackAuthor: feedback?.login, actionFeedback: actionFeedback?.review.bodyText ?? "",
+            labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
             isDraft: node.isDraft, autoMergeAllowed: node.repository.autoMergeAllowed ?? false,
             autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod,
             githubReportsMergeBlocked: node.mergeStateStatus == "BLOCKED", notificationReview: attribution)
@@ -101,15 +106,13 @@ enum StageResolver {
         let review: AuthoredNode.Review
     }
 
-    private static func latestReviews(_ node: AuthoredNode, viewer: String) -> [SubmittedReview] {
+    private static func submittedReviews(_ node: AuthoredNode, viewer: String) -> [SubmittedReview] {
         let submitted = (node.latestReviews?.nodes ?? []).compactMap { review -> SubmittedReview? in
             guard let review, review.state != "PENDING", let login = review.author?.login,
                   login.caseInsensitiveCompare(viewer) != .orderedSame else { return nil }
             return SubmittedReview(login: login, review: review)
         }
-        var seen = Set<String>()
         return submitted.sorted { reviewDate($0.review) > reviewDate($1.review) }
-            .filter { seen.insert($0.login.lowercased()).inserted && $0.review.state != "DISMISSED" }
     }
 
     private static func reviewerStates(_ node: AuthoredNode, reviews: [SubmittedReview], viewer: String) -> [ReviewerState] {

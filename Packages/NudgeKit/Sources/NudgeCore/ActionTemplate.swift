@@ -21,7 +21,7 @@ enum ActionTemplate {
     static func values(_ pr: AuthoredPR) -> [String: String] {
         ["url": pr.url.absoluteString, "title": pr.title, "repo": pr.repo, "owner": pr.owner, "name": pr.name,
          "number": String(pr.number), "branch": pr.headRef,
-         "feedback": String((pr.feedbackBody ?? "").prefix(2_000)), "failing": pr.failingChecks.joined(separator: ", ")]
+         "feedback": String((pr.actionFeedback ?? "").prefix(2_000)), "failing": pr.failingChecks.joined(separator: ", ")]
     }
 
     static func quotedTokenError(_ name: String) -> ActionTemplateError {

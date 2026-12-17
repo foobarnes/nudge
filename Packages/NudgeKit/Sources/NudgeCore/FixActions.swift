@@ -18,7 +18,8 @@ public enum FixActions {
         if let actionID {
             return matching.first { $0.id == actionID }.map { .run([$0]) } ?? .none
         }
-        if !matching.isEmpty { return .run(matching) }
+        let automatic = matching.filter(\.runsAutomatically)
+        if !automatic.isEmpty { return .run(automatic) }
         let url = switch pr.stage {
         case .failing: pr.url.appendingPathComponent("checks")
         case .changes, .comments: pr.url.appendingPathComponent("files")

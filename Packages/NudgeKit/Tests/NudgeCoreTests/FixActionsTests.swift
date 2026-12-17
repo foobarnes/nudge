@@ -24,6 +24,22 @@ import Testing
         #expect(FixActions.plan(for: pr, in: actions, actionID: UUID()) == .none)
     }
 
+    @Test func disablingAndReenablingKeepsTheFixOnlyTrigger() throws {
+        var fix = action("Fix only")
+        let pr = makeActionPR()
+        fix.runsAutomatically = false
+        let saved = try JSONEncoder().encode(fix)
+        fix = try JSONDecoder().decode(ReviewAction.self, from: saved)
+        #expect(fix.runOn == [.fixMyPR])
+        #expect(FixActions.plan(for: pr, in: [fix]) == .open(pr.url.appendingPathComponent("files")))
+        #expect(FixActions.plan(for: pr, in: [fix], actionID: fix.id) == .run([fix]))
+
+        fix.runsAutomatically = true
+        #expect(fix.runOn == [.fixMyPR])
+        #expect(!fix.runOnStart)
+        #expect(FixActions.plan(for: pr, in: [fix]) == .run([fix]))
+    }
+
     @Test(arguments: [(Stage.failing, "/checks"), (.changes, "/files"), (.comments, "/files"),
                       (.conflict, "/conflicts"), (.ready, ""), (.inReview, "")])
     func batchWithoutAMatchOpensTheStagePage(stage: Stage, suffix: String) {

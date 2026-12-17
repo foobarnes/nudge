@@ -180,13 +180,19 @@ public struct ReviewAction: Codable, Identifiable, Hashable, Sendable {
     public var repeatCount: Int
     public var runOn: Set<Trigger>
     public var fixWhen: Set<FixStage>
+    /// The list checkbox controls batch participation, not the action's configured trigger or menu availability.
+    public var runsAutomatically = true
 
-    /// The existing Start toggle continues to edit the Start review trigger until the Actions UI migrates.
+    /// The review-only Settings toggle edits the Start review trigger.
     public var runOnStart: Bool {
-        get { runOn.contains(.startReview) }
+        get { runsAutomatically && runOn.contains(.startReview) }
         set {
-            if newValue { runOn.insert(.startReview) }
-            else { runOn.remove(.startReview) }
+            if newValue {
+                runOn.insert(.startReview)
+                runsAutomatically = true
+            } else {
+                runOn.remove(.startReview)
+            }
         }
     }
 
@@ -212,6 +218,7 @@ public struct ReviewAction: Codable, Identifiable, Hashable, Sendable {
         kind = try c.decode(Kind.self, forKey: .kind)
         template = try c.decode(String.self, forKey: .template)
         repeatCount = try c.decodeIfPresent(Int.self, forKey: .repeatCount) ?? 1
+        runsAutomatically = try c.decodeIfPresent(Bool.self, forKey: .runsAutomatically) ?? true
         if let triggers = try c.decodeIfPresent([String].self, forKey: .runOn) {
             runOn = Set(triggers.compactMap(Trigger.init(rawValue:)))
         } else {
