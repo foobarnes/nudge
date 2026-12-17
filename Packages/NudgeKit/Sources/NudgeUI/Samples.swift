@@ -332,3 +332,26 @@ public extension GalleryViews {
     }
 }
 #endif
+
+// Phase 5: the Actions editor previews against the same synthetic PRs as the list.
+extension ActionPreview {
+    static func authoredPR(for action: ReviewAction) -> AuthoredPR {
+        let rows = SampleRows.authoredStageExamples(now: Date(timeIntervalSince1970: 1_800_000_000))
+        let preferred = ReviewAction.FixStage.allCases.first(where: action.fixWhen.contains) ?? .changes
+        return (rows.first { $0.pr.stage.rawValue == preferred.rawValue } ?? rows[0]).pr
+    }
+}
+
+#if DEBUG
+public extension SampleRows {
+    static let fixActions: [ReviewAction] = [
+        ReviewAction(name: "Address review", symbol: "text.bubble", kind: .terminal,
+                     template: #"printf '%s\n' "Review {url}" --notes {feedback}"#, runOn: [.fixMyPR]),
+        actions[0], actions[1],
+        ReviewAction(name: "Inspect failed checks", symbol: "arrow.clockwise", kind: .background,
+                     template: #"printf '%s\n' {failing}"#, runOn: [.fixMyPR], fixWhen: [.failing]),
+        ReviewAction(name: "Log to time tracker", symbol: "clock", kind: .background,
+                     template: #"printf '%s\n' "{repo}#{number}"#, runOn: [.startReview, .fixMyPR]),
+    ]
+}
+#endif

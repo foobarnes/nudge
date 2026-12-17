@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intents.skipUpdate = { [updater] in updater?.skipAvailableUpdate() }
         intents.setChecksForUpdatesAutomatically = { [updater] in updater?.setChecksAutomatically($0) }
 
+        intents.runFix = { [actions] row, id in actions?.runFix(row, actionID: id) }
+
         notifications.connect(engine: engine, intents: intents)
         engine.onNotify = { [notifications] in notifications?.post($0) }
         engine.onSnapshot = { [notifications] in notifications?.reconcileReviewNotifications(with: $0) }

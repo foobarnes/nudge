@@ -71,7 +71,8 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let failingChecks: [String]
     public let checkCounts: CheckCounts
     public let commentCount: Int
-    public let latestFeedback: String?
+    let feedbackBody: String?
+    public var latestFeedback: String? { feedbackBody?.split(whereSeparator: \.isNewline).first.map(String.init) }
     public let feedbackAuthor: String?
     /// Review attribution used by the stage's notification.
     public struct NotificationReview: Hashable, Sendable {
@@ -111,7 +112,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.failingChecks = failingChecks
         self.checkCounts = checkCounts
         self.commentCount = commentCount
-        self.latestFeedback = latestFeedback
+        self.feedbackBody = latestFeedback
         self.feedbackAuthor = feedbackAuthor
         self.notificationReview = notificationReview
         self.labels = labels

@@ -26,6 +26,10 @@ import Testing
         case "comments":
             #expect(pr.commentCount == 3)
             #expect(pr.latestFeedback == "Please add a test.")
+            let action = ReviewAction(name: "Inspect", symbol: "link", kind: .openURL,
+                                      template: "https://example.com/?notes={feedback}")
+            #expect(try ActionRendering.render(action, pr: pr, allowedSchemes: [])
+                    == .url(URL(string: "https://example.com/?notes=Please%20add%20a%20test.%0AThanks.")!))
             #expect(pr.reviewers.map(\.login) == ["review-helper[bot]"])
         case "partial":
             #expect(pr.stageLabel == "1 of 2")

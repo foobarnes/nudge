@@ -2,6 +2,12 @@ import Foundation
 @testable import NudgeCore
 import Testing
 
+func makeActionPR(stage: Stage = .changes, feedback: String? = nil, failing: [String] = []) -> AuthoredPR {
+    AuthoredPR(prID: "PR_4219", repo: "acme/api", title: "Retry backoff for S3 uploads", headRef: "retry-backoff",
+               baseRef: "main", number: 4219, url: URL(string: "https://github.com/acme/api/pull/4219")!,
+               createdAt: .distantPast, stage: stage, failingChecks: failing, latestFeedback: feedback)
+}
+
 @Suite struct ActionTemplateTests {
     func shell(_ template: String, title: String = "Fix token refresh") throws -> String {
         let action = ReviewAction(name: "t", symbol: "x", kind: .terminal, template: template)
@@ -71,6 +77,19 @@ import Testing
             == ["Token {repo} is inside single quotes and would not expand"])
     }
 
+    @Test func authoredShellTokensPassReviewTextAndCheckNamesLiterally() throws {
+        let text = "it's \"quoted\" $(printf substitution) `printf tick`\nsecond line\0!"
+        let pr = makeActionPR(feedback: text, failing: ["lint (macOS)\0", text])
+        let action = ReviewAction(name: "Inspect", symbol: "terminal", kind: .terminal,
+                                  template: #"printf '%s\n%s' "{feedback}" {failing}"#)
+        guard case let .shell(script) = try ActionRendering.render(action, pr: pr, allowedSchemes: []) else {
+            Issue.record("Expected a shell action")
+            return
+        }
+        let result = try run(script)
+        #expect(result.stdout == "it's \"quoted\" $(printf substitution) `printf tick`\nsecond line!\nlint (macOS), it's \"quoted\" $(printf substitution) `printf tick`\nsecond line!")
+    }
+
     // MARK: url
 
     func url(_ template: String, title: String = "Fix token refresh", allowed: [String] = []) throws -> URL {
@@ -78,6 +97,23 @@ import Testing
         guard case let .url(url) = try ActionRendering.render(action, pr: makePR(title: title), allowedSchemes: allowed)
         else { throw ActionTemplateError("not a URL") }
         return url
+    }
+
+    @Test func authoredURLTokensEncodeEachComponentAndLimitFeedback() throws {
+        let prefix = "quote'\" $(printf inert)/?&=#%\n\0"
+        let expected = prefix + String(repeating: "é", count: 2_000 - prefix.count)
+        let check = "workflow/job?x=one&y=two+#\n\0"
+        let pr = makeActionPR(feedback: expected + "not included", failing: [check, "lint"])
+        let action = ReviewAction(name: "Inspect", symbol: "link", kind: .openURL,
+                                  template: "https://example.com/{failing}?notes={feedback}&checks={failing}")
+        guard case let .url(url) = try ActionRendering.render(action, pr: pr, allowedSchemes: []) else {
+            Issue.record("Expected a URL action")
+            return
+        }
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(components.percentEncodedPath == "/workflow%2Fjob%3Fx=one&y=two+%23%0A%00,%20lint")
+        #expect(components.queryItems == [URLQueryItem(name: "notes", value: expected),
+                                          URLQueryItem(name: "checks", value: check + ", lint")])
     }
 
     @Test func urlEncodesQueryValues() throws {

@@ -47,6 +47,7 @@ enum Scene: String, CaseIterable, Identifiable {
          dropdownAll, dropdownYourPRs, pillExpandedAll, pillExpandedYourPRs, settingsListYourPRs
     // Phase 4 Notifications gallery scenes.
     case settingsNotificationsYourPRs, settingsNotificationsYourPRsRules
+    case settingsActionsFix
 
     var id: String { rawValue }
 
@@ -346,6 +347,8 @@ struct GalleryView: View {
             GalleryViews.authoredNotificationSettings(state: state, intents: intents,
                                                       rules: scene == .settingsNotificationsYourPRsRules)
                 .id(scene).padding(24)
+        case .settingsActionsFix:
+            SettingsRootView(state: state, intents: intents, initialTab: .actions).padding(24)
         case .settingsListNarrow:
             // The window's minimum width: the List preview moves above the settings.
             SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 760).padding(24)
@@ -475,6 +478,11 @@ struct GalleryView: View {
             s.settings.showFileCount = true
             s.settings.showDiffBar = true
             s.settings.tintUrgentRows = true
+        case .settingsActionsFix:
+            s = .sample(.mixed)
+            s.settings.trackAuthored = true
+            s.settings.actions = SampleRows.fixActions
+            s.settings.terminalApp = .ghostty
         case .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             s = .sample(.mixed)
             s.updates?.phase = switch scene {

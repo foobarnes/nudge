@@ -89,7 +89,7 @@ enum StageResolver {
             stageSince: since, track: track, reviewers: reviewers, failingChecks: failing.compactMap { $0.name ?? $0.context },
             checkCounts: CheckCounts(failed: failedCount, total: rollup?.contexts.totalCount ?? 0, running: runningCount),
             commentCount: comments.reduce(0) { $0 + ($1.review.comments?.totalCount ?? 0) },
-            latestFeedback: feedback?.review.bodyText?.split(whereSeparator: \.isNewline).first.map(String.init),
+            latestFeedback: feedback?.review.bodyText,
             feedbackAuthor: feedback?.login, labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
             isDraft: node.isDraft, autoMergeAllowed: node.repository.autoMergeAllowed ?? false,
             autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod,
