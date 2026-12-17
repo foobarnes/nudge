@@ -40,6 +40,26 @@ import Testing
         #expect(FixActions.plan(for: pr, in: [fix]) == .run([fix]))
     }
 
+    @Test func legacyStartEditsDoNotUnpauseFixActions() throws {
+        var fix = action("Fix only")
+        let pr = makeActionPR()
+        let fallback = FixActions.Plan.open(pr.url.appendingPathComponent("files"))
+        fix.runsAutomatically = false
+
+        fix.runOnStart = true
+        #expect(fix.runOnStart, "The review-only Start checkbox can still enable Start")
+        #expect(FixActions.plan(for: pr, in: [fix]) == fallback)
+        fix = try JSONDecoder().decode(ReviewAction.self, from: JSONEncoder().encode(fix))
+        #expect(fix.runOnStart)
+        #expect(FixActions.plan(for: pr, in: [fix]) == fallback)
+
+        fix.runOnStart = false
+        fix = try JSONDecoder().decode(ReviewAction.self, from: JSONEncoder().encode(fix))
+        #expect(!fix.runOnStart)
+        #expect(fix.runOn == [.fixMyPR])
+        #expect(FixActions.plan(for: pr, in: [fix]) == fallback)
+    }
+
     @Test(arguments: [(Stage.failing, "/checks"), (.changes, "/files"), (.comments, "/files"),
                       (.conflict, "/conflicts"), (.ready, ""), (.inReview, "")])
     func batchWithoutAMatchOpensTheStagePage(stage: Stage, suffix: String) {

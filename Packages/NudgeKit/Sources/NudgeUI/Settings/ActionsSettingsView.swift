@@ -73,7 +73,10 @@ struct ActionsSettingsView: View {
     private func checked(for action: ReviewAction) -> Binding<Bool> {
         let action = binding(for: action)
         guard authoredEnabled else { return action.runOnStart }
-        return action.wrappedValue.runOn.isEmpty ? .constant(false) : action.runsAutomatically
+        return Binding(get: {
+            let value = action.wrappedValue
+            return !value.runOn.isEmpty && (value.runsAutomatically || value.runOnStart)
+        }, set: { action.wrappedValue.runsAutomatically = $0 })
     }
 
     private func addAction() {
@@ -137,6 +140,8 @@ private struct ActionCardRow: View {
             Toggle(checkLabel, isOn: $isChecked)
                 .labelsHidden().toggleStyle(.checkbox)
                 .disabled(authoredEnabled && action.runOn.isEmpty)
+                .help(automaticRunHint)
+                .accessibilityHint(automaticRunHint)
         }
         .padding(.horizontal, authoredEnabled ? 8 : 12).padding(.vertical, 10)
         .background {
@@ -154,6 +159,11 @@ private struct ActionCardRow: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityAction(named: "Move up") { move(-1) }
         .accessibilityAction(named: "Move down") { move(1) }
+    }
+
+    private var automaticRunHint: String {
+        guard authoredEnabled, action.runOn.contains(.fixMyPR), !action.runsAutomatically, action.runOnStart else { return "" }
+        return "Only Start review is active. Uncheck and recheck to also run on Fix my PR."
     }
 
     private func reorderButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -223,9 +233,11 @@ private struct ActionEditor: View {
                         Button(token) { insert(token) }
                             .buttonStyle(TokenChipStyle(outlined: ActionRendering.authoredTokenNames.contains(name)))
                     }
-                    Text(authoredEnabled ? "Click to insert · outlined ones are new: review text, failing check names" : "Click to insert")
-                        .font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
-                        .padding(.leading, 4)
+                    if !authoredEnabled { tokenHint("Click to insert").padding(.leading, 4) }
+                }
+                if authoredEnabled {
+                    tokenHint("Click to insert · outlined ones are new: review text, failing check names")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack(spacing: 22) {
@@ -373,6 +385,10 @@ private struct ActionEditor: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tokenHint(_ text: String) -> some View {
+        Text(text).font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
     }
 
     private func insert(_ token: String) {
