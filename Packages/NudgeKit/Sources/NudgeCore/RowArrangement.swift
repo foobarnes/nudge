@@ -151,8 +151,7 @@ extension RowArrangement {
         guard settings.trackAuthored, filter != .review else {
             return [section(.main, reviewEntries)].compactMap { $0 }
         }
-        let mine = sorted(needsYou.sorted(by: stageOrder).map(ListEntry.authored), sort)
-        // Nothing to act on, so the longest wait leads instead of the stage.
+        let mine = sorted(needsYou.sorted(by: longestInStage).map(ListEntry.authored), sort)
         let others = settings.showWaitingOnOthers
             ? sorted(waiting.sorted(by: longestInStage).map(ListEntry.authored), sort) : []
         if filter == .mine {
@@ -173,7 +172,7 @@ extension RowArrangement {
         }.map(\.element)
     }
 
-    /// Entries under Sort by. Longest waiting keeps the order they arrive in; ties always do.
+    /// Entries under Sort by. The authored rows arrive ordered by stage time; ties keep their order.
     private static func sorted(_ entries: [ListEntry], _ sort: RowSort) -> [ListEntry] {
         guard sort != .longestWaiting else { return entries }
         return entries.enumerated().sorted { a, b in
@@ -188,12 +187,6 @@ extension RowArrangement {
             }
             return result == .orderedSame ? a.offset < b.offset : result == .orderedAscending
         }.map(\.element)
-    }
-
-    /// The spec's stage order (what to do next), then the longest in that stage.
-    private static func stageOrder(_ a: AuthoredRow, _ b: AuthoredRow) -> Bool {
-        let x = Stage.allCases.firstIndex(of: a.pr.stage) ?? 0, y = Stage.allCases.firstIndex(of: b.pr.stage) ?? 0
-        return x == y ? longestInStage(a, b) : x < y
     }
 
     private static func longestInStage(_ a: AuthoredRow, _ b: AuthoredRow) -> Bool {
@@ -220,6 +213,12 @@ extension RowArrangement {
 extension NudgeState {
     /// All and Your PRs exist only while your PRs are tracked; otherwise the list is today's.
     public var effectiveListFilter: ListFilterMode { settings.trackAuthored ? listFilter : .review }
+
+    public var showsReviewLane: Bool { effectiveListFilter != .mine }
+
+    public func acknowledgeVisibleReviewRows() {
+        if showsReviewLane { acknowledgeNewRows() }
+    }
 
     /// The list as shown, under the filter, Place your PRs, Sort by and Group by.
     public var listSections: [ListSection] {

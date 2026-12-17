@@ -248,7 +248,7 @@ public enum AuthoredGalleryViews {
                     StageChip(pr: row.pr, explains: false).frame(width: 118, alignment: .leading)
                     TooltipBubble(text: row.pr.stageTooltip, shortcut: nil)
                     Spacer(minLength: 8)
-                    StageTrack(track: row.pr.track, opened: row.pr.createdAt)
+                    StageTrack(pr: row.pr, opened: row.pr.createdAt)
                 }
             }
         }

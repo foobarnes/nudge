@@ -66,7 +66,7 @@ struct RowList: View {
                         }
                     }
                 }
-                if sections.isEmpty, state.settings.trackAuthored { emptyNote(filter) }
+                if sections.isEmpty, state.settings.trackAuthored { emptyNote }
             }
             .motion(Motion.rowSlide, value: ids)
             // Switching the filter swaps the whole list in one crossfade instead of sliding every row.
@@ -91,8 +91,8 @@ struct RowList: View {
     }
 
     /// The widget card's stand-in for an empty filter; the dropdown shows its own, larger message.
-    private func emptyNote(_ filter: ListFilterMode) -> some View {
-        Text(filter == .mine ? "You have no open pull requests." : "Nothing is waiting on your review.")
+    private var emptyNote: some View {
+        Text(ListEmptyMessage.authored(in: state)?.title ?? "Nothing is waiting on your review.")
             .font(Tokens.Typo.rowSubtitle)
             .foregroundStyle(Tokens.Palette.secondary)
             .frame(maxWidth: .infinity)
@@ -135,11 +135,52 @@ struct ListSectionHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusable(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(kind.title), \(count)")
         .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+enum ListEmptyMessage: Equatable {
+    case loadingAuthored, incompleteAuthored, waitingHidden, authoredHidden, noOpenAuthored
+
+    @MainActor static func authored(in state: NudgeState) -> Self? {
+        guard state.effectiveListFilter != .review else { return nil }
+        // The All filter keeps its review sync error (including recovery instructions).
+        if state.effectiveListFilter == .all, state.status.problem != nil { return nil }
+        if state.status == .starting { return .loadingAuthored }
+        if !state.authoredIsComplete { return .incompleteAuthored }
+        if !state.settings.showWaitingOnOthers, !state.authoredWaiting.isEmpty { return .waitingHidden }
+        if state.hasHiddenAuthoredRows { return .authoredHidden }
+        return state.effectiveListFilter == .mine ? .noOpenAuthored : nil
+    }
+
+    var title: String {
+        switch self {
+        case .loadingAuthored: "Looking for your pull requests."
+        case .incompleteAuthored: "Your pull requests could not be fully loaded."
+        case .waitingHidden: "Your pull requests are waiting on others."
+        case .authoredHidden: "Your pull requests are hidden by your settings."
+        case .noOpenAuthored: "You have no open pull requests."
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .loadingAuthored: nil
+        case .incompleteAuthored: "exclamationmark.triangle"
+        case .waitingHidden, .authoredHidden: "eye.slash"
+        case .noOpenAuthored: "sparkles"
+        }
+    }
+
+    var detail: String? {
+        switch self {
+        case .waitingHidden: "Turn on Show Waiting on others in List settings to see them."
+        case .noOpenAuthored: "PRs you open show up here with their stage."
+        default: nil
+        }
     }
 }
 

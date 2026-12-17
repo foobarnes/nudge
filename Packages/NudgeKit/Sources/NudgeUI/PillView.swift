@@ -80,7 +80,6 @@ public struct PillView: View {
         .task(id: hasRows) { if hasRows { settled = false } else { await celebrate() } }
         .onChange(of: state.newRequestPulse) { cue(reminder: false) }
         .onChange(of: state.reminderPulse) { cue(reminder: true) }
-        .onChange(of: state.pillExpanded) { _, open in if open { state.listOpened() } }
         .environment(\.hoverCards, cards)
     }
 

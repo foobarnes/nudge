@@ -25,7 +25,7 @@ import Testing
             .inReview: "Waiting on bo and carmen · their move",
             .running: "3 of 12 checks still running · their move",
             .draft: "Draft · only listed if you include drafts · their move",
-            .blocked: "Approved, but GitHub still blocks the merge · their move",
+            .blocked: "Merge readiness is unconfirmed · their move",
             .merged: "Merged · leaves the list in 5s",
         ]
         #expect(Set(expected.keys) == Set(Stage.allCases))
@@ -40,7 +40,7 @@ import Testing
 
     @Test func voiceOverReadsTheRowInWords() throws {
         let failing = try #require(samples[.failing])
-        let failingLabel = "Your PR, Handle CRLF line endings in the tokenizer, 2 checks failing, checks failed, 1 of 2 approved, merge blocked, opened 5 days ago"
+        let failingLabel = "Your PR, Handle CRLF line endings in the tokenizer, 2 checks failing, checks failed, 1 of 1 approved, merge blocked, opened 5 days ago"
         #expect(failing.accessibilityLabel(now: now) == failingLabel)
         let ready = try #require(samples[.ready])
         let readyLabel = "Your PR, Add audit log export, Ready to merge, checks passed, approved, mergeable, opened 2 days ago"
@@ -111,6 +111,102 @@ import Testing
         let card = AuthoredHoverCard(row: AuthoredRow(pr: failing), open: {}, now: now)
         let summary = "tinyparse/tinyparse 512, by you. bo: Approved. carmen: Commented. 2 of 14 checks failed: lint, test (windows-latest). Blocked until checks pass. Checks failed 40m ago. opened 5 days ago"
         #expect(card.summary == summary)
+    }
+
+    @Test func changesTooltipUsesVerdictRatherThanLatestCommentAuthor() {
+        let alice = ReviewerState(login: "alice", verdict: .changes)
+        let carmen = ReviewerState(login: "carmen", verdict: .commented)
+        #expect(pr(.changes, reviewers: [carmen, alice], feedbackAuthor: "carmen").stageTooltip
+                == "alice requested changes: merging is blocked · your move")
+        #expect(pr(.changes, reviewers: [carmen], feedbackAuthor: "carmen").stageTooltip
+                == "A reviewer requested changes: merging is blocked · your move")
+    }
+
+    @Test func noChecksAndUnknownMergeabilityUseOnlyKnownFacts() {
+        let ready = pr(.ready, track: Track(reviews: .approved, merge: .mergeable))
+        #expect(ready.stageTooltip == "Approved, no conflicts · your move")
+        #expect(ready.checksLine == "No checks on this PR")
+        #expect(ready.trackWords.contains("no checks"))
+        let unknown = pr(.blocked, track: Track(reviews: .approved))
+        #expect(unknown.mergeLine == "Merge readiness is unconfirmed")
+        #expect(unknown.stageTooltip == "Merge readiness is unconfirmed · their move")
+    }
+
+    @Test func approvalProgressMatchesChipAndSpokenLabels() {
+        let row = pr(.partial, track: Track(reviews: .partial), reviewers: [
+            ReviewerState(login: "bo", verdict: .approved),
+            ReviewerState(login: "acme/team", verdict: .pending, isTeam: true),
+            ReviewerState(login: "carmen", verdict: .commented),
+        ])
+        #expect(row.stageLabel == "1 of 2")
+        #expect(row.stageWords == "1 of 2 approved")
+        #expect(row.trackWords.contains("1 of 2 approved"))
+    }
+
+    @Test func reviewerOverflowKeepsHoverCardCompact() {
+        let reviewers = (0..<40).map { ReviewerState(login: "reviewer-\($0)", verdict: .pending) }
+        let small = AuthoredHoverCard(row: AuthoredRow(pr: pr(.inReview, reviewers: Array(reviewers.prefix(5)))), open: {}, now: now)
+        let large = AuthoredHoverCard(row: AuthoredRow(pr: pr(.inReview, reviewers: reviewers)), open: {}, now: now)
+        let smallHeight = Snapshot.render(small, width: 360).height
+        let largeHeight = Snapshot.render(large, width: 360).height
+        #expect(largeHeight <= smallHeight + 50)
+        #expect(large.summary.contains("reviewer-39: Pending"))
+    }
+
+    private func pr(_ stage: Stage, track: Track = Track(), reviewers: [ReviewerState] = [],
+                    feedbackAuthor: String? = nil) -> AuthoredPR {
+        AuthoredPR(prID: "1", repo: "acme/api", title: "Fix a bug", headRef: "fix", baseRef: "main", number: 1,
+                   url: URL(string: "https://github.com/acme/api/pull/1")!, createdAt: now,
+                   stage: stage, track: track, reviewers: reviewers, feedbackAuthor: feedbackAuthor)
+    }
+
+    @Test func keyboardSelectionFollowsIdentityAndIgnoresFoldedRows() throws {
+        let state = NudgeState.sampleAuthored(now: now)
+        state.listFilter = .mine
+        let needsYou = try #require(state.listSections.first { $0.kind == .needsYou }).entries
+        let waiting = try #require(state.listSections.first { $0.kind == .waitingOnOthers }).entries
+        let entries = needsYou + waiting
+        var selection = DropdownSelection()
+        let firstMove = selection.move(1, in: entries)
+        #expect(firstMove)
+        let secondMove = selection.move(1, in: entries)
+        #expect(secondMove)
+        let selected = try #require(selection.entry(in: entries))
+        #expect(selected.id == needsYou[1].id)
+        // Return, Command-Return and Space all resolve the entry against what is visible now.
+        #expect(selection.entry(in: Array(entries.reversed()))?.id == selected.id)
+        #expect(selection.entry(in: waiting) == nil)
+        selection.clearIfMissing(from: waiting.map(\.id))
+        #expect(selection.entry(in: entries) == nil)
+        let emptyMove = selection.move(1, in: [])
+        #expect(!emptyMove)
+        let backwardMove = selection.move(-1, in: waiting)
+        #expect(backwardMove)
+        #expect(selection.entry(in: waiting)?.id == waiting.last?.id)
+        let boundedMove = selection.move(1, in: waiting)
+        #expect(boundedMove)
+        #expect(selection.entry(in: waiting)?.id == waiting.last?.id)
+    }
+
+    @Test func authoredEmptyStatesDistinguishLoadingIncompleteHiddenAndEmpty() {
+        let state = NudgeState()
+        state.settings.trackAuthored = true
+        state.listFilter = .mine
+        #expect(ListEmptyMessage.authored(in: state) == .loadingAuthored)
+        state.status = .ok(lastSync: now)
+        state.authoredIsComplete = false
+        #expect(ListEmptyMessage.authored(in: state) == .incompleteAuthored)
+        state.authoredIsComplete = true
+        state.settings.showWaitingOnOthers = false
+        state.authoredRows = [AuthoredRow(pr: pr(.inReview))]
+        #expect(ListEmptyMessage.authored(in: state) == .waitingHidden)
+        state.listFilter = .all
+        #expect(ListEmptyMessage.authored(in: state) == .waitingHidden)
+        state.listFilter = .mine
+        state.authoredRows = []
+        #expect(ListEmptyMessage.authored(in: state) == .noOpenAuthored)
+        state.settings.trackAuthored = false
+        #expect(ListEmptyMessage.authored(in: state) == nil)
     }
 
     @Test func ageIsOneUnit() {

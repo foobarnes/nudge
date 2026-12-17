@@ -43,7 +43,7 @@ enum Scene: String, CaseIterable, Identifiable {
     case newRequest, pillNew
     // Your PRs · Phase 2 (list). `rowAuthoredDetail` stacks the four Your PR detail choices; `rowAuthoredActions`
     // points at one row per primary action; `stageLanguage` lists every chip, tooltip and track.
-    case rowAuthoredRest, rowAuthoredHovered, rowAuthoredDetail, rowAuthoredActions, stageLanguage, hoverCardAuthored,
+    case rowAuthoredRest, rowAuthoredHovered, rowAuthoredDetail, rowAuthoredActions, stageLanguage, hoverCardAuthored, hoverCardAuthoredOverflow,
          dropdownAll, dropdownYourPRs, pillExpandedAll, pillExpandedYourPRs, settingsListYourPRs
 
     var id: String { rawValue }
@@ -51,7 +51,7 @@ enum Scene: String, CaseIterable, Identifiable {
     var isAuthoredList: Bool {
         switch self {
         case .rowAuthoredRest, .rowAuthoredHovered, .rowAuthoredDetail, .rowAuthoredActions, .stageLanguage,
-             .hoverCardAuthored, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
+             .hoverCardAuthored, .hoverCardAuthoredOverflow, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
              .settingsListYourPRs: true
         default: false
         }
@@ -82,6 +82,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .rowAuthoredActions: CGSize(width: 500, height: 520)
         case .stageLanguage: CGSize(width: 700, height: 540)
         case .hoverCardAuthored: CGSize(width: 460, height: 330)
+        case .hoverCardAuthoredOverflow: CGSize(width: 460, height: 460)
         case .dropdownAll, .dropdownYourPRs: CGSize(width: 460, height: 800)
         case .pillExpandedAll, .pillExpandedYourPRs: CGSize(width: 520, height: 540)
         case .settingsListYourPRs: CGSize(width: 984, height: 1500)
@@ -270,6 +271,15 @@ struct GalleryView: View {
             glassCard { AuthoredGalleryViews.stageSheet() }.padding(24)
         case .hoverCardAuthored:
             glassCard { AuthoredGalleryViews.hoverCard(samples[0]) }.padding(24)
+        case .hoverCardAuthoredOverflow:
+            let sample = samples[2].pr
+            let reviewers = (1...20).map { ReviewerState(login: "reviewer-\($0)", verdict: .approved) }
+            let pr = AuthoredPR(prID: sample.id, repo: sample.repo, title: sample.title, headRef: sample.headRef,
+                                baseRef: sample.baseRef, number: sample.number, url: sample.url,
+                                createdAt: sample.createdAt, stage: .ready, stageSince: sample.stageSince,
+                                track: Track(reviews: .approved, merge: .mergeable), reviewers: reviewers,
+                                diff: sample.diff)
+            glassCard { AuthoredGalleryViews.hoverCard(AuthoredRow(pr: pr)) }.padding(24)
         case .dropdownAll, .dropdownYourPRs:
             DropdownView(state: state, intents: intents).padding(8)
         case .pillExpandedAll, .pillExpandedYourPRs:

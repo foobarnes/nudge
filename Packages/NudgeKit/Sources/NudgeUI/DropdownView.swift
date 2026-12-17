@@ -5,7 +5,7 @@ import SwiftUI
 public struct DropdownView: View {
     private let state: NudgeState
     private let intents: NudgeIntents
-    @State private var activeIndex: Int?
+    @State private var selection = DropdownSelection()
     @State private var snoozedOpen = false
     @State private var collapsed: Set<ListSection.Kind> = []
     @Environment(\.openURL) private var openURL
@@ -49,20 +49,20 @@ public struct DropdownView: View {
         .onKeyPress(.downArrow) { move(1) }
         .onKeyPress(.upArrow) { move(-1) }
         .onKeyPress(.return, phases: .down) { press in
-            guard let entry = activeEntry else { return .ignored }
+            guard focused, let entry = activeEntry else { return .ignored }
             if press.modifiers.contains(.option) { cards.toggle(entry.id) }
             else if press.modifiers.contains(.command) { primary(entry) }
             else { open(entry) }
             return .handled
         }
         .onKeyPress(.space) {
-            guard let entry = activeEntry else { return .ignored }
+            guard focused, let entry = activeEntry else { return .ignored }
             cards.toggle(entry.id)
             return .handled
         }
         .environment(\.hoverCards, cards)
         .onChange(of: shownEntries.map(\.id)) { _, ids in
-            if let i = activeIndex, i >= ids.count { activeIndex = ids.isEmpty ? nil : ids.count - 1 }
+            selection.clearIfMissing(from: ids)
         }
     }
 
@@ -72,8 +72,7 @@ public struct DropdownView: View {
     }
 
     private var activeEntry: ListEntry? {
-        let entries = shownEntries
-        return activeIndex.flatMap { entries.indices.contains($0) ? entries[$0] : nil }
+        selection.entry(in: shownEntries)
     }
 
     private func open(_ entry: ListEntry) {
@@ -94,11 +93,8 @@ public struct DropdownView: View {
     }
 
     private func move(_ delta: Int) -> KeyPress.Result {
-        let count = shownEntries.count
-        guard count > 0 else { return .ignored }
-        let next = (activeIndex ?? (delta > 0 ? -1 : count)) + delta
-        activeIndex = min(max(next, 0), count - 1)
-        return .handled
+        guard focused else { return .ignored }
+        return selection.move(delta, in: shownEntries) ? .handled : .ignored
     }
 
     // MARK: Sections
@@ -143,9 +139,8 @@ public struct DropdownView: View {
     /// Fills the list's place so the panel has a body, not just a header and a footer: all clear, the first sync,
     /// or the sync problem.
     @ViewBuilder private var emptyState: some View {
-        if isSynced, state.effectiveListFilter == .mine {
-            EmptyMessage(symbol: "sparkles", message: "You have no open pull requests.",
-                         detail: "PRs you open show up here with their stage.")
+        if let message = ListEmptyMessage.authored(in: state) {
+            EmptyMessage(symbol: message.symbol, message: message.title, detail: message.detail)
                 .transition(.opacity)
         } else if isSynced {
             EmptyMessage(symbol: "sparkles", message: "Nothing is waiting on your review.",
@@ -214,6 +209,26 @@ public struct DropdownView: View {
         }
     }
 
+}
+
+/// Resolves key actions against the currently visible entries, even before SwiftUI delivers an onChange.
+struct DropdownSelection {
+    private var activeID: String?
+
+    func entry(in entries: [ListEntry]) -> ListEntry? {
+        entries.first { $0.id == activeID }
+    }
+
+    mutating func clearIfMissing(from ids: [String]) {
+        if let activeID, !ids.contains(activeID) { self.activeID = nil }
+    }
+
+    mutating func move(_ delta: Int, in entries: [ListEntry]) -> Bool {
+        guard !entries.isEmpty else { return false }
+        let index = entries.firstIndex { $0.id == activeID } ?? (delta > 0 ? -1 : entries.count)
+        activeID = entries[min(max(index + delta, 0), entries.count - 1)].id
+        return true
+    }
 }
 
 private struct SnoozedRowView: View {

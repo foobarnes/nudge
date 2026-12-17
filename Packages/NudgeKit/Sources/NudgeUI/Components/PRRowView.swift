@@ -342,9 +342,9 @@ struct AuthoredRowView: View {
     /// Track and age, per Settings › List › Your PR detail.
     @ViewBuilder private var detail: some View {
         switch state.settings.authoredDetail {
-        case .checksAndAge: StageTrack(track: pr.track, opened: pr.createdAt)
-        case .age: StageTrack(track: pr.track, opened: pr.createdAt, showsNodes: false)
-        case .checks: StageTrack(track: pr.track)
+        case .checksAndAge: StageTrack(pr: pr, opened: pr.createdAt)
+        case .age: StageTrack(pr: pr, opened: pr.createdAt, showsNodes: false)
+        case .checks: StageTrack(pr: pr)
         // Holds line two at the actions' height so the row doesn't grow on hover.
         case .off: Color.clear.frame(width: 0)
         }

@@ -62,9 +62,9 @@ import Testing
     @Test func allMixesByUrgencyThenWaitingOnOthers() {
         let all = sections(.all)
         #expect(all.map(\.kind) == [.main, .waitingOnOthers])
-        // Red review, your red stages in stage order, amber review, your amber stage, Ready, then fresh reviews.
-        #expect(ids(all[0]) == ["r-red", "failing", "changes", "r-amber", "comments", "ready", "r-fresh"])
-        // Their move: longest in its stage first.
+        // Red review, your red stages by time in stage, amber review, your amber stage, Ready, then fresh reviews.
+        #expect(ids(all[0]) == ["r-red", "changes", "failing", "r-amber", "comments", "ready", "r-fresh"])
+        // Their move: longest in stage first.
         #expect(ids(all[1]) == ["in-review", "running"])
         #expect(all[1].count == 2)
     }
@@ -72,7 +72,7 @@ import Testing
     @Test func yourPRsSplitsIntoNeedsYouAndWaitingOnOthers() {
         let mine = sections(.mine)
         #expect(mine.map(\.kind) == [.needsYou, .waitingOnOthers])
-        #expect(ids(mine[0]) == ["failing", "changes", "comments", "ready"])
+        #expect(ids(mine[0]) == ["changes", "comments", "failing", "ready"])
         #expect(ids(mine[1]) == ["in-review", "running"])
         #expect(mine.flatMap(\.entries).allSatisfy { $0.authored != nil })
     }
@@ -97,9 +97,9 @@ import Testing
 
     @Test func placement() {
         let after = sections(.all) { $0.placeAuthored = .after }
-        #expect(ids(after[0]) == ["r-red", "r-amber", "r-fresh", "failing", "changes", "comments", "ready"])
+        #expect(ids(after[0]) == ["r-red", "r-amber", "r-fresh", "changes", "comments", "failing", "ready"])
         let before = sections(.all) { $0.placeAuthored = .before }
-        #expect(ids(before[0]) == ["failing", "changes", "comments", "ready", "r-red", "r-amber", "r-fresh"])
+        #expect(ids(before[0]) == ["changes", "comments", "failing", "ready", "r-red", "r-amber", "r-fresh"])
         // Placement only moves your-move PRs; Waiting on others stays at the end.
         #expect(after.last?.kind == .waitingOnOthers)
         #expect(before.last?.kind == .waitingOnOthers)
@@ -125,7 +125,7 @@ import Testing
     @Test func groupByAppliesInsideEachSection() {
         let all = sections(.all) { $0.groupBy = .urgency }
         #expect(all[0].groups.map(\.key) == [.tier(.red), .tier(.amber), .tier(.fresh)])
-        #expect(all[0].groups[0].entries.map(\.prID) == ["r-red", "failing", "changes"])
+        #expect(all[0].groups[0].entries.map(\.prID) == ["r-red", "changes", "failing"])
         #expect(all[1].groups.map(\.key) == [.tier(.fresh)])
 
         let mine = sections(.mine) { $0.groupBy = .repository }
@@ -155,6 +155,30 @@ import Testing
         state.listFilter = .review
         state.listOpened()
         #expect(state.listFilter == .review)
+    }
+
+    @MainActor @Test func onlyTheVisibleReviewLaneAcknowledgesReviewRequests() {
+        let state = NudgeState()
+        state.settings.trackAuthored = true
+        state.settings.listOpensOn = .mine
+        state.rows = reviews
+        let id = reviews[0].id
+        state.newRowIDs = [id]
+
+        state.listOpened()
+        #expect(!state.showsReviewLane)
+        state.acknowledgeVisibleReviewRows()
+        #expect(state.newRowIDs == [id])
+
+        state.listFilter = .all
+        state.acknowledgeVisibleReviewRows()
+        #expect(state.newRowIDs.isEmpty)
+
+        state.listFilter = .mine
+        state.settings.trackAuthored = false
+        state.newRowIDs = [id]
+        state.acknowledgeVisibleReviewRows()
+        #expect(state.newRowIDs.isEmpty)
     }
 
     @MainActor @Test func trackingOffCountsAndListsOnlyReviewRequests() {

@@ -206,19 +206,14 @@ struct AuthoredHoverCard: View {
     /// Reviewers with their verdicts, then the checks and merge lines, in one filled box.
     private var status: some View {
         VStack(alignment: .leading, spacing: 7) {
-            ForEach(pr.reviewers, id: \.login) { reviewer in
-                HStack(spacing: 8) {
-                    if reviewer.isTeam {
-                        Image(systemName: "person.2.fill").font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Tokens.Palette.secondary).frame(width: 16, height: 16)
-                    } else {
-                        Avatar(login: reviewer.login, size: 16)
-                    }
-                    Text(verbatim: reviewer.login).fontWeight(.semibold).foregroundStyle(Tokens.Palette.text)
-                        .lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    VerdictChip(verdict: reviewer.verdict)
+            if pr.reviewers.count > 5 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 7) { reviewerRows }
                 }
+                .frame(height: 136)
+                .accessibilityLabel("Reviewers")
+            } else {
+                reviewerRows
             }
             line(pr.track.checks.symbol, pr.track.checks.color, pr.checksLine)
             line(Glyph.merge, pr.track.merge.color, pr.mergeLine)
@@ -228,6 +223,23 @@ struct AuthoredHoverCard: View {
         .padding(.horizontal, 10).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Tokens.Palette.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var reviewerRows: some View {
+        ForEach(pr.reviewers, id: \.login) { reviewer in
+            HStack(spacing: 8) {
+                if reviewer.isTeam {
+                    Image(systemName: "person.2.fill").font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Tokens.Palette.secondary).frame(width: 16, height: 16)
+                } else {
+                    Avatar(login: reviewer.login, size: 16)
+                }
+                Text(verbatim: reviewer.login).fontWeight(.semibold).foregroundStyle(Tokens.Palette.text)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                VerdictChip(verdict: reviewer.verdict)
+            }
+        }
     }
 
     private func line(_ symbol: String, _ color: Color, _ text: String) -> some View {

@@ -116,6 +116,9 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public var approvals: Int { reviewers.count { $0.verdict == .approved } }
     public var pendingReviewers: Int { reviewers.count { $0.verdict == .pending } }
 
+    /// Approvals out of the people or teams who approved or still have an outstanding request.
+    public var approvalProgress: String { "\(approvals) of \(approvals + pendingReviewers)" }
+
     public var stageLabel: String {
         switch stage {
         case .failing: checkCounts.failed > 0 ? "\(checkCounts.failed) failing" : "Checks failing"
@@ -125,7 +128,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         case .noReviewer: "No reviewer"
         case .ready: "Ready"
         case .runningApproved, .running: "Running"
-        case .partial: "\(approvals) of \(approvals + pendingReviewers)"
+        case .partial: approvalProgress
         case .inReview: "In review"
         case .draft: "Draft"
         case .blocked: "Blocked"

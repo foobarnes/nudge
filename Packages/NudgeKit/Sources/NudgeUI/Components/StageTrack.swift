@@ -4,7 +4,8 @@ import SwiftUI
 /// Checks → reviews → merge as three small nodes, then the PR's age: line two's right side on a PR of yours, where a
 /// review request shows its work time. Each part follows Settings › List › Your PR detail.
 struct StageTrack: View {
-    let track: Track
+    let pr: AuthoredPR
+    private var track: Track { pr.track }
     /// When the PR was opened; nil leaves the age out.
     var opened: Date? = nil
     var showsNodes = true
@@ -31,7 +32,7 @@ struct StageTrack: View {
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(track.words)
+        .accessibilityLabel(pr.trackWords)
     }
 
     private func node(_ symbol: String, _ color: Color) -> some View {
@@ -171,9 +172,4 @@ extension Track.Merge {
         case .blocked: "merge blocked"
         }
     }
-}
-
-extension Track {
-    /// "checks failed, partly approved, merge blocked", for VoiceOver.
-    var words: String { "\(checks.words), \(reviews.words), \(merge.words)" }
 }

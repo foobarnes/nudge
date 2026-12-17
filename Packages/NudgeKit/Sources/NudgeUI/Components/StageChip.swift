@@ -175,12 +175,12 @@ extension AuthoredPR {
                 ? "\(checkCounts.failed) of \(checkCounts.total) checks failed on your last push"
                 : "Checks failed on your last push"
         case .changes:
-            "\(feedbackAuthor ?? reviewers.first { $0.verdict == .changes }?.login ?? "A reviewer") requested changes: merging is blocked"
+            "\(reviewers.first { $0.verdict == .changes }?.login ?? "A reviewer") requested changes: merging is blocked"
         case .comments:
             "\(Self.list(commenters) ?? "A reviewer") \(commentCount == 1 ? "left 1 comment" : commentCount > 1 ? "left \(commentCount) comments" : "commented"), no verdict"
         case .conflict: "Conflicts with \(baseRef)"
         case .noReviewer: "Nobody has been asked to review"
-        case .ready: "Approved, checks passed, no conflicts"
+        case .ready: track.checks == .passed ? "Approved, checks passed, no conflicts" : "Approved, no conflicts"
         case .runningApproved, .running:
             checkCounts.total > 0 && checkCounts.running > 0
                 ? "\(checkCounts.running) of \(checkCounts.total) checks still running" : "Checks still running"
@@ -189,7 +189,7 @@ extension AuthoredPR {
                 .compactMap { $0 }.joined(separator: " · ")
         case .inReview: Self.list(pending).map { "Waiting on \($0)" } ?? "Waiting on review"
         case .draft: "Draft · only listed if you include drafts"
-        case .blocked: "Approved, but GitHub still blocks the merge"
+        case .blocked: "Merge readiness is unconfirmed"
         case .merged: "Merged"
         }
         return "\(what) · \(whoseMove)"
@@ -219,7 +219,7 @@ extension AuthoredPR {
         case .partial: reviewWords
         case .inReview: "In review"
         case .draft: "Draft"
-        case .blocked: "Merge blocked"
+        case .blocked: "Merge readiness unconfirmed"
         case .merged: "Merged"
         }
     }
@@ -229,8 +229,7 @@ extension AuthoredPR {
         "\(track.checks.words), \(track.reviews == .partial ? reviewWords : track.reviews.words), \(track.merge.words)"
     }
 
-    /// Approvals out of everyone asked or heard from, e.g. "1 of 2 approved".
-    private var reviewWords: String { "\(approvals) of \(max(reviewers.count, approvals)) approved" }
+    private var reviewWords: String { "\(approvalProgress) approved" }
 
     /// "Your PR, <title>, <stage words>, <track words>, opened <age> ago".
     func accessibilityLabel(now: Date = .now) -> String {
@@ -273,7 +272,7 @@ extension AuthoredPR {
             if track.checks == .failed { return "Blocked until checks pass" }
             if track.checks == .running { return "Waits on checks" }
             if track.reviews == .changes { return "Blocked until the changes are approved" }
-            return track.reviews == .approved ? "Blocked by the branch's rules" : "Blocked until it is approved"
+            return "Merge readiness is unconfirmed"
         }
     }
 

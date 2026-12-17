@@ -29,6 +29,7 @@ struct ListFilterBar: View {
         let on = state.listFilter == mode
         return Button {
             withAnimation(Motion.pick(.snappy(duration: 0.2), reduced: reduceMotion)) { state.listFilter = mode }
+            state.acknowledgeVisibleReviewRows()
         } label: {
             HStack(spacing: 5) {
                 Text(title).foregroundStyle(Tokens.Palette.text)
@@ -54,7 +55,6 @@ struct ListFilterBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusable(false)
         .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         .accessibilityAddTraits(on ? [.isSelected] : [])
     }

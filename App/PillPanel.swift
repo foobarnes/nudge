@@ -344,7 +344,8 @@ final class PillController: NSObject, NSWindowDelegate {
         if expanded {
             dimTask?.cancel()
             state.pillDimmed = false
-            state.acknowledgeNewRows()
+            if !state.pillExpanded { state.listOpened() }
+            state.acknowledgeVisibleReviewRows()
         } else {
             resignKey()
             scheduleDim()
