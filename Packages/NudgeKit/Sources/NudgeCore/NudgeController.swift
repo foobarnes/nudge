@@ -101,7 +101,8 @@ final class NudgeController: NudgeEngine {
     func mute(_ row: AuthoredRow) {
         guard let current = state.authoredRows.first(where: { $0.id == row.id }) else { return }
         let stamp = now()
-        authoredNotifications.mute(current.pr, at: stamp)
+        authoredNotifications.mute(current.pr)
+        if let login { store.saveAuthoredMutes(authoredNotifications.mutedStages, login: login) }
         rebuildAuthored(at: stamp)
     }
 
@@ -121,7 +122,7 @@ final class NudgeController: NudgeEngine {
         if previous != authoredSyncOptions {
             if !state.settings.trackAuthored {
                 authored = []
-                authoredNotifications = AuthoredNotificationPlanner()
+                authoredNotifications = AuthoredNotificationPlanner(mutedStages: authoredNotifications.mutedStages)
                 state.newAuthoredIDs = []
                 state.authoredIsComplete = true
                 state.authoredIsLoading = false
@@ -167,7 +168,11 @@ final class NudgeController: NudgeEngine {
             saveRequests()
             post(banners)
             if state.settings.trackAuthored, result.snapshot.authoredIsComplete {
+                let mutedStages = authoredNotifications.mutedStages
                 postAuthored(authoredNotifications.ingest(authored, at: now(), settings: state.settings, calendar: calendar))
+                if mutedStages != authoredNotifications.mutedStages {
+                    store.saveAuthoredMutes(authoredNotifications.mutedStages, login: result.viewer)
+                }
             }
             tick()
             onSnapshot?(result.snapshot)
@@ -186,7 +191,9 @@ final class NudgeController: NudgeEngine {
     private func switchAccount(to viewer: String) {
         if let login { store.save(requests, login: login) }
         authored = []
-        authoredNotifications = AuthoredNotificationPlanner()
+        let mutedStages = login == nil ? store.loadAuthoredMutes(login: viewer) : [:]
+        authoredNotifications = AuthoredNotificationPlanner(mutedStages: mutedStages)
+        store.saveAuthoredMutes(mutedStages, login: viewer)
         state.newAuthoredIDs = []
         login = viewer
         requests = store.loadState(login: viewer)

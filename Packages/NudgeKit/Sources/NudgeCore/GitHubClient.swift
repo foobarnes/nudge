@@ -277,7 +277,7 @@ struct GitHubClient: Sendable {
             __typename ... on User { login } ... on Bot { login } ... on Mannequin { login }
             ... on Team { slug organization { login } }
           } } }
-          latestReviews(first: 20) { nodes { author { login } state submittedAt bodyText comments { totalCount } } }
+          latestReviews(first: 20) { nodes { author { login } state submittedAt bodyText comments(first: 1) { totalCount nodes { bodyText } } } }
           commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state
             contexts(first: 50) {
               totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }

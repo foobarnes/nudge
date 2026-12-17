@@ -12,14 +12,16 @@ struct AuthoredNotificationPlanner {
         var reminderFrom: Date
         var pending: AuthoredEvent?
         var approvalAuthor: String?
-        var muted = false
         var snoozedUntil: Date?
 
-        func isSuppressed(at now: Date) -> Bool { muted || snoozedUntil.map { $0 > now } == true }
+        func isSnoozed(at now: Date) -> Bool { snoozedUntil.map { $0 > now } == true }
     }
 
     private var entries: [String: Entry] = [:]
     private var seeded = false
+    private(set) var mutedStages: [String: Stage]
+
+    init(mutedStages: [String: Stage] = [:]) { self.mutedStages = mutedStages }
 
     mutating func ingest(_ prs: [AuthoredPR], at now: Date, settings: NudgeSettings, calendar: Calendar) -> Plan {
         var next: [String: Entry] = [:]
@@ -29,7 +31,6 @@ struct AuthoredNotificationPlanner {
             entry.pr = pr
             if previous?.pr.stage != pr.stage {
                 entry.reminderFrom = now
-                entry.muted = false
                 entry.pending = seeded ? Self.event(for: pr.stage) : nil
                 // A young PR present on startup can still reach the one-hour mark while we watch it.
                 if !seeded, pr.stage == .noReviewer, now.timeIntervalSince(pr.createdAt) < 3600 {
@@ -46,27 +47,27 @@ struct AuthoredNotificationPlanner {
             next[pr.id] = entry
         }
         entries = next
+        mutedStages = mutedStages.filter { entries[$0.key]?.pr.stage == $0.value }
         seeded = true
         return tick(at: now, settings: settings, calendar: calendar)
     }
 
-    mutating func mute(_ pr: AuthoredPR, at now: Date) {
-        applySuppression(to: pr, at: now) { $0.muted = true }
+    mutating func mute(_ pr: AuthoredPR) {
+        mutedStages[pr.id] = pr.stage
+        entries[pr.id]?.pending = nil
     }
 
     mutating func snooze(_ pr: AuthoredPR, until: Date, at now: Date) {
-        applySuppression(to: pr, at: now) { $0.snoozedUntil = until }
-    }
-
-    private mutating func applySuppression(to pr: AuthoredPR, at now: Date, change: (inout Entry) -> Void) {
         var entry = entries[pr.id] ?? Entry(pr: pr, reminderFrom: now)
         entry.pr = pr
         entry.pending = nil
-        change(&entry)
+        entry.snoozedUntil = until
         entries[pr.id] = entry
     }
 
-    func isSuppressed(_ id: String, at now: Date) -> Bool { entries[id]?.isSuppressed(at: now) == true }
+    func isSuppressed(_ id: String, at now: Date) -> Bool {
+        mutedStages[id] != nil || entries[id]?.isSnoozed(at: now) == true
+    }
 
     static func level(for pr: AuthoredPR, settings: NudgeSettings) -> NotifyLevel {
         RuleResolver.level(repo: pr.repo, orgRules: settings.authoredOrgRules, repoRules: settings.authoredRepoRules)
@@ -84,7 +85,7 @@ struct AuthoredNotificationPlanner {
             guard pr.mergedExpiry.map({ $0 > now }) ?? true else { continue }
             let level = Self.level(for: pr, settings: settings)
             guard settings.trackAuthored, settings.includeDrafts || !pr.isDraft, level != .hidden,
-                  !entry.isSuppressed(at: now) else {
+                  !isSuppressed(id, at: now) else {
                 entry.pending = nil
                 continue
             }
@@ -145,7 +146,9 @@ struct AuthoredNotificationPlanner {
 
     private static func update(_ event: AuthoredEvent, pr: AuthoredPR, approvalAuthor: String?) -> Update {
         let number = "#\(pr.number)"
-        let feedback = pr.latestFeedback?.split(whereSeparator: \.isNewline).first.map { "“\($0)”" }
+        let inline = event == .comments ? pr.firstInlineComment : nil
+        let feedback = [pr.latestFeedback, inline].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }.flatMap { $0.split(whereSeparator: \.isNewline).first }.map { "“\($0)”" }
         switch event {
         case .checksFailed:
             let count = pr.checkCounts.failed

@@ -179,6 +179,59 @@ struct AuthoredNotificationPlannerTests {
         #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [silent, changes])))
     }
 
+    @MainActor @Test func authoredMuteSurvivesRestartUntilTheStageChanges() throws {
+        let store = Store(defaults: freshDefaults())
+        store.save(defaults)
+        func controller() -> NudgeController {
+            NudgeController(state: NudgeState(), store: store, source: .fixture(fixtureURL("zero-prs.json")),
+                            now: { now }, calendar: calendar)
+        }
+        func sync(_ controller: NudgeController, _ stage: Stage, viewer: String = "octocat") {
+            controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: now,
+                authored: [pr(stage)]), viewer: viewer, orgs: [], capped: false, notice: nil)))
+        }
+        let first = controller()
+        sync(first, .failing)
+        first.mute(try #require(first.state.authoredNeedsYou.first))
+        let relaunched = controller()
+        sync(relaunched, .failing)
+        #expect(relaunched.state.authoredNeedsYou.isEmpty)
+        #expect(relaunched.state.authoredWaiting.first?.isSuppressed == true)
+        sync(relaunched, .changes)
+        let changed = try #require(relaunched.state.authoredNeedsYou.first)
+        #expect(changed.pr.stage == .changes)
+        let next = controller()
+        sync(next, .failing)
+        #expect(next.state.authoredNeedsYou.first?.pr.stage == .failing, "An expired mute does not revive on restart")
+        sync(next, .changes)
+        next.mute(try #require(next.state.authoredNeedsYou.first))
+        sync(next, .changes, viewer: "another-viewer")
+        #expect(next.state.authoredNeedsYou.first?.id == changed.id)
+        sync(next, .changes)
+        #expect(next.state.authoredNeedsYou.first?.id == changed.id, "Switching back doesn't bring mutes back")
+    }
+
+    @Test func inlineOnlyReviewBannerKeepsTheTotalAndQuotesTheFirstInlineComment() throws {
+        let data = try Data(contentsOf: fixtureURL("authored-stages.json"))
+        let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: JSON])
+        let base = try #require(fixture["base"])
+        let overrides = try #require(fixture["inlineOnlyComments"])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let node = try decoder.decode(AuthoredNode.self, from: JSONSerialization.data(withJSONObject:
+            base.merging(overrides) { _, value in value }))
+        let authored = StageResolver.resolve(node, viewer: "octocat", now: now)
+        #expect(authored.stage == .comments)
+        #expect(authored.commentCount == 3)
+        #expect(authored.latestFeedback == nil, "The body-based feedback field does not take inline text")
+        #expect(GitHubClient.authoredQuery.contains("comments(first: 1)"))
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([], at: now, settings: defaults, calendar: calendar)
+        let result = planner.ingest([authored], at: now, settings: defaults, calendar: calendar)
+        #expect(result.banners.first?.title == "carmen left 3 comments")
+        #expect(result.banners.first?.body == "tinyparse/tinyparse#512 · Handle CRLF line endings in the tokenizer\n“Use <escaped> text here.”")
+    }
+
     private func pr(_ stage: Stage, _ number: Int = 1, createdAt: Date? = nil,
                     approvers: [String] = ["alice"]) -> AuthoredPR {
         AuthoredPR(prID: "pr-\(number)", repo: "acme/api", title: "PR \(number)", headRef: "feature",

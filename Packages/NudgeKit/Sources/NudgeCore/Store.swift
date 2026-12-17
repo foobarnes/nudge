@@ -48,6 +48,12 @@ struct RequestState: Codable, Equatable, Sendable {
 
 /// UserDefaults persistence: settings are global, request state is namespaced `state.<login>.*`.
 struct Store {
+    /// Authored mutes belong to the current viewer, even across launches; switching clears the prior viewer's mutes.
+    private struct AuthoredMutes: Codable {
+        let login: String
+        let stages: [String: Stage]
+    }
+
     let defaults: UserDefaults
 
     func loadSettings() -> NudgeSettings { load("settings") ?? NudgeSettings() }
@@ -55,6 +61,15 @@ struct Store {
 
     func loadState(login: String) -> RequestState { load("state.\(login).requests") ?? RequestState() }
     func save(_ state: RequestState, login: String) { save(state, "state.\(login).requests") }
+
+    func loadAuthoredMutes(login: String) -> [String: Stage] {
+        let saved: AuthoredMutes? = load("state.authoredMutes")
+        return saved?.login == login ? saved?.stages ?? [:] : [:]
+    }
+
+    func saveAuthoredMutes(_ stages: [String: Stage], login: String) {
+        save(AuthoredMutes(login: login, stages: stages), "state.authoredMutes")
+    }
 
     private func load<T: Decodable>(_ key: String) -> T? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }

@@ -73,6 +73,8 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let commentCount: Int
     public let latestFeedback: String?
     public let feedbackAuthor: String?
+    /// Plain-text excerpt for an inline-only review banner, separate from action feedback.
+    public let firstInlineComment: String?
     public let labels: [String]
     public let diff: DiffStat?
     public let isDraft: Bool
@@ -86,7 +88,8 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
                 reviewers: [ReviewerState] = [], failingChecks: [String] = [], checkCounts: CheckCounts = CheckCounts(),
                 commentCount: Int = 0, latestFeedback: String? = nil, feedbackAuthor: String? = nil, labels: [String] = [],
                 diff: DiffStat? = nil, isDraft: Bool = false, autoMergeAllowed: Bool = false,
-                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false) {
+                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false,
+                firstInlineComment: String? = nil) {
         self.prID = prID
         self.repo = repo
         self.title = title
@@ -104,6 +107,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.commentCount = commentCount
         self.latestFeedback = latestFeedback
         self.feedbackAuthor = feedbackAuthor
+        self.firstInlineComment = firstInlineComment
         self.labels = labels
         self.diff = diff
         self.isDraft = isDraft || stage == .draft

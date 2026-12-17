@@ -202,7 +202,11 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
     }
 
     struct Review: Decodable, Sendable {
-        struct Comments: Decodable, Sendable { let totalCount: Int }
+        struct Comments: Decodable, Sendable {
+            struct Comment: Decodable, Sendable { let bodyText: String }
+            let totalCount: Int
+            let nodes: [Comment?]?
+        }
         let author: LoginNode?
         let state: String
         let submittedAt: Date?
