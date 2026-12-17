@@ -15,9 +15,9 @@ together, and prepares **one** release. The spec says *what* to build; this file
 
 1. **Never push to, merge into, or rebase `main`.** `release.yml` ships a signed update to every user on each push
    to `main`. Merging the final PR is the owner's call alone.
-2. **Never write to GitHub repos other than `foobarnes/nudge`.** Phase 6 adds merge and review-request mutations:
-   test them against fakes (`GraphQLTransport` is injectable). A live write needs a throwaway repo the owner names,
-   and their go-ahead in chat.
+2. Build agents write to `foobarnes/nudge`. Phase 6 tests GitHub mutations against an injected fake transport.
+   A live test requires the owner to name a throwaway repository and explicitly authorize the write in chat.
+   The app can write to watched repositories where the signed-in user has permission.
 3. Follow `AGENTS.md`: XcodeGen, `make` targets, Conventional Commit titles, one dev instance per worktree with
    `make run LABEL="…"` in the background and `make stop` after. Never `make stop-all`, never touch `/Applications`,
    never kill a process named `Nudge`.
@@ -36,7 +36,7 @@ together, and prepares **one** release. The spec says *what* to build; this file
 | Before any live GitHub write (Phase 6) | Name the throwaway repo and confirm. Skip live writes if not given; fakes suffice. |
 | After integration verification | Share the final PR, evidence and the owner's manual checklist. Do not merge. |
 
-**Open questions, defaults to use unless the owner says otherwise:** (1) a "comments" review stops being your move
+**Product decisions confirmed at Wave 0:** (1) a "comments" review stops being your move
 when you push or that reviewer gives a verdict; (2) Nudge reviewers re-requests review through GitHub (Phase 6);
 (3) Merge uses the repo's default method, with the others in the split button's menu.
 
@@ -78,13 +78,13 @@ Run at most three builders at once. Merge within a wave one PR at a time, in the
 
 | Phase | Owns | Must not change |
 | ----- | ---- | --------------- |
-| P1 | `Contracts.swift` (all new settings keys, migration, `NudgeIntents` additions with no-op defaults, state fields), `AuthoredPR.swift`, `StageResolver.swift`, `GitHubClient/Models.swift`, `SyncEngine.swift`, `Tokens.swift` (all stage colours), `Samples.swift` authored samples, fixtures | Views |
+| P1 | `Contracts.swift` (all new settings keys, migration, `NudgeIntents` additions with no-op defaults, state fields), `AuthoredPR.swift`, `StageResolver.swift`, `GitHubClient/Models.swift`, `SyncEngine.swift`, `Tokens.swift` (all stage colours), `Samples.swift` authored samples, filter model types, settings coverage, GraphQL and dev fixtures | Views |
 | P2 | `StageChip`, `StageTrack`, `ListFilterBar`, `PRRowView`, `PRHoverCard`, `DropdownView`, `RowArrangement`, `ListSettingsView`, list gallery scenes | Pill, notifications, actions files |
 | P3 | `YourPill`, `PillView`, `App/PillPanel.swift`, `App/MenuBarGlyph.swift`, `App/StatusItemController.swift`, `GeneralSettingsView`, pill gallery scenes | List files (reuse `StageChip` as is) |
-| P4 | `AuthoredNotificationPlanner`, `NotificationPlanner` (only to wire), `App/NotificationService.swift`, `App/NewRequestCue.swift` (sound timing), `NotificationSettingsView` | Pill visuals |
+| P4 | `AuthoredNotificationPlanner`, `NotificationPlanner` (only to wire), `App/NotificationService.swift`, `App/NewRequestCue.swift` (sound timing), `NotificationSettingsView`, mute state and intent wiring in `NudgeController` | Pill visuals |
 | P5 | `ActionTemplate`, `App/ActionRunner.swift` (Fix my PR path), `ActionsSettingsView` | Row layout (fill in the P1 intent; P2 already calls it) |
 | P6 | new `GitHubWriter.swift` (mutations), confirmation sheet, the Phase 6 intents, banner Merge | Everything else, except wiring calls |
-| P7 | `ListFilter.swift`, filter application in `NudgeController`/`RowArrangement`, the Filters card | — |
+| P7 | filter rule evaluation, filter application in `NudgeController`/`RowArrangement`, the Filters card | — |
 
 `GalleryApp.swift` and `Samples.swift` are shared: each phase appends its own block, and the coordinator resolves
 conflicts there. A change outside a phase's column needs a line in its PR saying why.
@@ -105,7 +105,8 @@ Each builder gets: its brief below, the spec, its images, the file-ownership row
 - Scope: spec "GitHub query", "Stage resolution", "Data model"; every new settings key with migration
   (`runOnStart` → `runOn`); all `NudgeIntents` additions as no-ops; stage colour tokens; authored sample PRs that
   match the images (tinyparse #512 failing, acme/api #4219 changes, #4230 ready, widgets-inc/web #941 in review,
-  acme/infra #97 running, plus comments, conflict, no-reviewer, draft and merged samples); fixtures; cost logging.
+  acme/infra #97 running, plus comments, conflict, no-reviewer, draft, blocked and merged samples); fixtures; cost logging.
+  Extend `-NudgeFixture` with authored data while preserving review-only fixtures.
 - `trackAuthored` defaults to **false** on the branch; Wave 4 flips it.
 - Done when: `StageResolver` tests cover every stage, precedence ties, `UNKNOWN` mergeable, bots, team-only
   reviewers, the viewer's own reviews; a settings file saved by `main` decodes; an authored-query failure leaves
@@ -190,7 +191,8 @@ Run in a fresh worktree of `feat/your-prs`, after all seven phases are merged:
 1. Flip `trackAuthored` to default **true**, in its own commit (`feat: track your PRs by default`).
 2. `make clean`, `make bootstrap` if needed, `make build`, `make test`: all green.
 3. Render every gallery scene. Existing scenes with Track off must match the Wave 0 baseline; new scenes are compared
-   with `docs/images/your-prs/` side by side in a contact sheet committed nowhere (attach to the PR).
+   with `docs/images/your-prs/` side by side in a contact sheet committed nowhere (attach to the PR). Use a fixed
+   sample clock, local avatar placeholders and matching animation capture points for before/after comparisons.
 4. Fixture walk-through in a dev run (`make run LABEL="your PRs RC"`, fixture mode with authored fixtures): every
    stage appears, filters switch, sections collapse, pills go twin / stacked / single / all clear, counts match.
 5. Live read-only run with the owner's `gh` login: log `rateLimit.cost` for both queries over 10 syncs and report
