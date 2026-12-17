@@ -1,6 +1,6 @@
 import Foundation
 
-/// Plans authored cues and banners from complete snapshots and the work clock, independently of review requests.
+/// Plans authored cues and banners from successful snapshots and the work clock, independently of review requests.
 struct AuthoredNotificationPlanner {
     struct Plan {
         var cueIDs: Set<String> = []
@@ -12,19 +12,23 @@ struct AuthoredNotificationPlanner {
         var reminderFrom: Date
         var pending: AuthoredEvent?
         var approvalAuthor: String?
-        var snoozedUntil: Date?
-
-        func isSnoozed(at now: Date) -> Bool { snoozedUntil.map { $0 > now } == true }
     }
 
     private var entries: [String: Entry] = [:]
+    private var visibleIDs: Set<String> = []
     private var seeded = false
     private(set) var mutedStages: [String: Stage]
+    private(set) var snoozes: [String: Date]
 
-    init(mutedStages: [String: Stage] = [:]) { self.mutedStages = mutedStages }
+    init(mutedStages: [String: Stage] = [:], snoozes: [String: Date] = [:]) {
+        self.mutedStages = mutedStages
+        self.snoozes = snoozes
+    }
 
-    mutating func ingest(_ prs: [AuthoredPR], at now: Date, settings: NudgeSettings, calendar: Calendar) -> Plan {
-        var next: [String: Entry] = [:]
+    mutating func ingest(_ prs: [AuthoredPR], at now: Date, settings: NudgeSettings, calendar: Calendar,
+                         isComplete: Bool = true) -> Plan {
+        var next = isComplete ? [:] : entries
+        visibleIDs = Set(prs.map(\.id))
         for pr in prs {
             let previous = entries[pr.id]
             var entry = previous ?? Entry(pr: pr, reminderFrom: now)
@@ -39,15 +43,22 @@ struct AuthoredNotificationPlanner {
             }
             if seeded, pr.stage == .partial {
                 let oldApprovals = Set(previous?.pr.reviewers.filter { $0.verdict == .approved }.map(\.login) ?? [])
-                if let newApproval = pr.reviewers.first(where: { $0.verdict == .approved && !oldApprovals.contains($0.login) }) {
+                let approvers = pr.reviewers.filter { $0.verdict == .approved }.map(\.login)
+                if let newApproval = approvers.first(where: { !oldApprovals.contains($0) }) {
                     entry.pending = .approvalProgress
-                    entry.approvalAuthor = newApproval.login
+                    entry.approvalAuthor = newApproval
+                } else if entry.pending == .approvalProgress,
+                          !approvers.contains(where: { $0 == entry.approvalAuthor }) {
+                    entry.pending = nil
                 }
             }
             next[pr.id] = entry
         }
         entries = next
-        mutedStages = mutedStages.filter { entries[$0.key]?.pr.stage == $0.value }
+        mutedStages = mutedStages.filter { id, stage in
+            if !isComplete, !visibleIDs.contains(id) { return true }
+            return entries[id]?.pr.stage == stage
+        }
         seeded = true
         return tick(at: now, settings: settings, calendar: calendar)
     }
@@ -57,16 +68,17 @@ struct AuthoredNotificationPlanner {
         entries[pr.id]?.pending = nil
     }
 
-    mutating func snooze(_ pr: AuthoredPR, until: Date, at now: Date) {
-        var entry = entries[pr.id] ?? Entry(pr: pr, reminderFrom: now)
-        entry.pr = pr
-        entry.pending = nil
-        entry.snoozedUntil = until
-        entries[pr.id] = entry
+    mutating func snooze(_ pr: AuthoredPR, until: Date) {
+        entries[pr.id]?.pending = nil
+        snoozes[pr.id] = until
+    }
+
+    mutating func expireSnoozes(at now: Date) {
+        snoozes = snoozes.filter { $0.value > now }
     }
 
     func isSuppressed(_ id: String, at now: Date) -> Bool {
-        mutedStages[id] != nil || entries[id]?.isSnoozed(at: now) == true
+        mutedStages[id] != nil || snoozes[id].map { $0 > now } == true
     }
 
     static func level(for pr: AuthoredPR, settings: NudgeSettings) -> NotifyLevel {
@@ -78,7 +90,7 @@ struct AuthoredNotificationPlanner {
             || WorkTime.isWorking(at: now, config: settings.workHours, calendar: calendar)
         var plan = Plan()
         var updates: [Update] = []
-        for id in entries.keys {
+        for id in visibleIDs {
             guard var entry = entries[id] else { continue }
             defer { entries[id] = entry }
             let pr = entry.pr
@@ -103,14 +115,16 @@ struct AuthoredNotificationPlanner {
                 }
             }
             guard working, entry.pending == nil, pr.stage.isYourMove, level == .notify,
-                  Self.event(for: pr.stage).map({ (settings.authoredAlerts[$0] ?? $0.defaultAlert) != .off }) == true,
+                  let event = Self.event(for: pr.stage),
+                  (settings.authoredAlerts[event] ?? event.defaultAlert) != .off,
                   settings.authoredReminder > 0,
                   WorkTime.elapsed(from: entry.reminderFrom, to: now, config: settings.workHours, calendar: calendar)
                     >= settings.authoredReminder else { continue }
             entry.reminderFrom = now
+            plan.cueIDs.insert(id)
+            guard (settings.authoredAlerts[event] ?? event.defaultAlert) == .banner else { continue }
             let hours = settings.authoredReminder / 3600
             let amount = hours == hours.rounded() ? "\(Int(hours))h" : DurationFormat.compact(settings.authoredReminder)
-            plan.cueIDs.insert(id)
             updates.append(Update(pr: pr, title: "Still your move · \(amount) of work time", clause: "Still your move on #\(pr.number)"))
         }
         plan.banners = Self.banners(for: updates, combine: settings.combineAuthoredUpdates)
@@ -146,9 +160,8 @@ struct AuthoredNotificationPlanner {
 
     private static func update(_ event: AuthoredEvent, pr: AuthoredPR, approvalAuthor: String?) -> Update {
         let number = "#\(pr.number)"
-        let inline = event == .comments ? pr.firstInlineComment : nil
-        let feedback = [pr.latestFeedback, inline].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }.flatMap { $0.split(whereSeparator: \.isNewline).first }.map { "“\($0)”" }
+        let review = pr.notificationReview
+        let feedback = review?.excerpt.map { "“\($0)”" }
         switch event {
         case .checksFailed:
             let count = pr.checkCounts.failed
@@ -156,12 +169,12 @@ struct AuthoredNotificationPlanner {
             let names = pr.failingChecks.isEmpty ? nil : pr.failingChecks.joined(separator: ", ")
             return Update(pr: pr, title: title, detail: names, clause: "Checks failed on \(number)")
         case .changesRequested:
-            let title = pr.feedbackAuthor.map { "\($0) requested changes" } ?? "Changes requested"
+            let title = review.map { "\($0.author) requested changes" } ?? "Changes requested"
             return Update(pr: pr, title: title, detail: feedback, clause: "changes requested on \(number)")
         case .comments:
-            let count = pr.commentCount
+            let count = review?.inlineCommentCount ?? 0
             let comments = count == 0 ? "comments" : count == 1 ? "1 comment" : "\(count) comments"
-            let title = pr.feedbackAuthor.map { "\($0) left \(comments)" } ?? "Review comments"
+            let title = review.map { "\($0.author) left \(comments)" } ?? "Review comments"
             return Update(pr: pr, title: title, detail: feedback, clause: "review comments on \(number)")
         case .conflict:
             return Update(pr: pr, title: "Conflicts with \(pr.baseRef)", detail: pr.diff.map { $0.files == 1 ? "1 file" : "\($0.files) files" },
@@ -189,15 +202,14 @@ struct AuthoredNotificationPlanner {
             return (urgency.firstIndex(of: a.stage) ?? urgency.count, a.stageSince ?? a.createdAt, a.id)
                 < (urgency.firstIndex(of: b.stage) ?? urgency.count, b.stageSince ?? b.createdAt, b.id)
         }
-        let needsYou = ordered.filter { $0.pr.stage.isYourMove }
-        guard combine, needsYou.count > 1 else { return ordered.map(\.banner) }
-        let targets = Dictionary(uniqueKeysWithValues: needsYou.map { ($0.pr.id, $0.pr.stage) })
-        let body = needsYou.map(\.clause).joined(separator: " · ")
-        let combined = PlannedNotification(id: "authored-combined", kind: .authored,
-                                           title: "\(needsYou.count) of your PRs need you",
-                                           body: body.prefix(1).uppercased() + body.dropFirst(), rowID: nil, url: nil,
-                                           authoredStages: targets)
-        return [combined] + ordered.filter { !$0.pr.stage.isYourMove }.map(\.banner)
+        guard combine, ordered.count > 1 else { return ordered.map(\.banner) }
+        let targets = Dictionary(uniqueKeysWithValues: ordered.map { ($0.pr.id, $0.pr.stage) })
+        let body = ordered.map(\.clause).joined(separator: " · ")
+        let title = ordered.allSatisfy { $0.pr.stage.isYourMove }
+            ? "\(ordered.count) of your PRs need you" : "Updates on \(ordered.count) of your PRs"
+        return [PlannedNotification(id: "authored-combined", kind: .authored, title: title,
+                                    body: body.prefix(1).uppercased() + body.dropFirst(), rowID: nil, url: nil,
+                                    authoredStages: targets)]
     }
 }
 

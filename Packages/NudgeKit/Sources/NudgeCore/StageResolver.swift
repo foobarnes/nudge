@@ -69,7 +69,18 @@ enum StageResolver {
         let failedCount = count(in: rollup?.contexts, states: failedStates) ?? failing.count
         let runningCount = count(in: rollup?.contexts, states: runningStates) ?? running.count
         let feedback = (changes + comments).max { reviewDate($0.review) < reviewDate($1.review) }
-        let firstInlineComment = stage == .comments ? feedback?.review.comments?.nodes?.compactMap { $0 }.first?.bodyText : nil
+        let notificationReview: SubmittedReview? = switch stage {
+        case .changes: changes.first
+        case .comments: comments.first
+        default: nil
+        }
+        let attribution = notificationReview.map { item -> AuthoredPR.NotificationReview in
+            let inline = item.review.comments?.nodes?.compactMap { $0?.bodyText }.first
+            let excerpt = [item.review.bodyText, inline].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(300)) }
+            return AuthoredPR.NotificationReview(author: item.login, excerpt: excerpt,
+                                                 inlineCommentCount: item.review.comments?.totalCount ?? 0)
+        }
         let track = Track(checks: checkTrack, reviews: reviewsTrack,
                           merge: stage == .merged ? .merged : conflict ? .conflict : canMerge ? .mergeable : .blocked)
         return AuthoredPR(
@@ -82,8 +93,7 @@ enum StageResolver {
             feedbackAuthor: feedback?.login, labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
             isDraft: node.isDraft, autoMergeAllowed: node.repository.autoMergeAllowed ?? false,
             autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod,
-            githubReportsMergeBlocked: node.mergeStateStatus == "BLOCKED",
-            firstInlineComment: firstInlineComment?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(300)) })
+            githubReportsMergeBlocked: node.mergeStateStatus == "BLOCKED", notificationReview: attribution)
     }
 
     private struct SubmittedReview {

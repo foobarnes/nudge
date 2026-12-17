@@ -31,6 +31,7 @@ actor SyncEngine {
         var useSlowerInterval = false
         var retryAt: Date?
         var isComplete = true
+        var isSuccessfullyCapped = false
         var notice: SyncProblem?
     }
 
@@ -157,7 +158,9 @@ actor SyncEngine {
         let authored = await fetchAuthored(token: token, waiting: waiting, trigger: trigger)
         let visible = authored.prs.filter { options.includeDrafts || !$0.isDraft }
         let snapshot = SyncSnapshot(prs: prs, isComplete: waiting.isComplete, fetchedAt: startedAt,
-                                    authored: visible, authoredIsComplete: authored.isComplete)
+                                    authored: visible, authoredIsComplete: authored.isComplete,
+                                    authoredIsSuccessfullyCapped: authored.isSuccessfullyCapped,
+                                    authoredFetchedAt: authored.fetchedAt ?? startedAt)
         return SyncResult(snapshot: snapshot, viewer: waiting.viewer, orgs: teams.orgs,
                           capped: waiting.capped, notice: waiting.sso ?? authored.notice)
     }
@@ -178,6 +181,7 @@ actor SyncEngine {
                 let hourlyCost = Double((waiting.pageCosts + result.pageCosts).reduce(0, +)) * (3600 / Self.interval)
                 cache.useSlowerInterval = hourlyCost > 5_000
                 cache.isComplete = result.isComplete
+                cache.isSuccessfullyCapped = result.capped && result.pagesSucceeded
                 cache.notice = result.notice
                 let observedAt = now()
                 var prs = result.nodes.map { StageResolver.resolve($0, viewer: waiting.viewer, now: observedAt) }
@@ -190,7 +194,7 @@ actor SyncEngine {
                     let mergedAt = now()
                     prs += open.filter { states[$0.id] == "MERGED" }.map { $0.markingMerged(at: mergedAt) }
                 } else if !result.isComplete {
-                    if !result.capped { prs += open }
+                    if !cache.isSuccessfullyCapped { prs += open }
                     if cache.notice == nil {
                         let message = result.capped ? "Some of your PRs may be missing." : "Some of your PRs could not be refreshed."
                         cache.notice = SyncProblem(message: message, fix: nil)
@@ -201,6 +205,7 @@ actor SyncEngine {
             } catch {
                 let error = error as? SyncError ?? .offline
                 cache.isComplete = false
+                cache.isSuccessfullyCapped = false
                 cache.notice = SyncProblem(message: "Your PRs could not be refreshed. \(error.problem.message)",
                                            fix: error.problem.fix)
                 if case let .rateLimited(until) = error {

@@ -27,6 +27,8 @@ final class NudgeController: NudgeEngine {
     private var prs: [WaitingPR] = []
     private var authored: [AuthoredPR] = []
     private var authoredNotifications = AuthoredNotificationPlanner()
+    private var authoredPagesSucceeded = false
+    private var authoredRefreshRequiredSince: Date?
     private var viewerOrgs: [String] = []
     private var lastSync: Date?
     private var fixtureSnapshot: FixtureLoader.Fixture?
@@ -74,6 +76,7 @@ final class NudgeController: NudgeEngine {
     }
 
     func handleWake() {
+        authoredRefreshRequiredSince = now()
         if let engine { Task { await engine.trigger(.wake) } }
         tick()
     }
@@ -102,7 +105,7 @@ final class NudgeController: NudgeEngine {
         guard let current = state.authoredRows.first(where: { $0.id == row.id }) else { return }
         let stamp = now()
         authoredNotifications.mute(current.pr)
-        if let login { store.saveAuthoredMutes(authoredNotifications.mutedStages, login: login) }
+        saveAuthoredSuppression()
         rebuildAuthored(at: stamp)
     }
 
@@ -111,7 +114,8 @@ final class NudgeController: NudgeEngine {
         guard let current = state.authoredRows.first(where: { $0.id == row.id }),
               let until = SnoozeParser.resolve(option, now: stamp, config: state.settings.workHours, calendar: calendar)
         else { return }
-        authoredNotifications.snooze(current.pr, until: until, at: stamp)
+        authoredNotifications.snooze(current.pr, until: until)
+        saveAuthoredSuppression()
         rebuildAuthored(at: stamp)
     }
 
@@ -122,7 +126,9 @@ final class NudgeController: NudgeEngine {
         if previous != authoredSyncOptions {
             if !state.settings.trackAuthored {
                 authored = []
-                authoredNotifications = AuthoredNotificationPlanner(mutedStages: authoredNotifications.mutedStages)
+                authoredNotifications = AuthoredNotificationPlanner(mutedStages: authoredNotifications.mutedStages,
+                                                                    snoozes: authoredNotifications.snoozes)
+                authoredPagesSucceeded = false
                 state.newAuthoredIDs = []
                 state.authoredIsComplete = true
                 state.authoredIsLoading = false
@@ -156,6 +162,7 @@ final class NudgeController: NudgeEngine {
                 authored = result.snapshot.authored
                 state.authoredIsComplete = result.snapshot.authoredIsComplete
                 state.authoredIsLoading = false
+                authoredPagesSucceeded = result.snapshot.authoredIsComplete || result.snapshot.authoredIsSuccessfullyCapped
             }
             viewerOrgs = result.orgs
             lastSync = result.snapshot.fetchedAt
@@ -167,16 +174,18 @@ final class NudgeController: NudgeEngine {
                                                      calendar: calendar)
             saveRequests()
             post(banners)
-            if state.settings.trackAuthored, result.snapshot.authoredIsComplete {
+            if state.settings.trackAuthored, authoredPagesSucceeded,
+               authoredRefreshRequiredSince.map({ result.snapshot.authoredFetchedAt >= $0 }) ?? true {
+                authoredRefreshRequiredSince = nil
                 let mutedStages = authoredNotifications.mutedStages
-                postAuthored(authoredNotifications.ingest(authored, at: now(), settings: state.settings, calendar: calendar))
-                if mutedStages != authoredNotifications.mutedStages {
-                    store.saveAuthoredMutes(authoredNotifications.mutedStages, login: result.viewer)
-                }
+                postAuthored(authoredNotifications.ingest(authored, at: now(), settings: state.settings, calendar: calendar,
+                                                         isComplete: result.snapshot.authoredIsComplete))
+                if mutedStages != authoredNotifications.mutedStages { saveAuthoredSuppression() }
             }
             tick()
             onSnapshot?(result.snapshot)
         case let .failed(error):
+            authoredPagesSucceeded = false
             state.authoredIsComplete = !state.settings.trackAuthored
             state.authoredIsLoading = false
             state.status = .stale(lastSync: lastSync, problem: error.problem)
@@ -191,12 +200,18 @@ final class NudgeController: NudgeEngine {
     private func switchAccount(to viewer: String) {
         if let login { store.save(requests, login: login) }
         authored = []
-        let mutedStages = login == nil ? store.loadAuthoredMutes(login: viewer) : [:]
-        authoredNotifications = AuthoredNotificationPlanner(mutedStages: mutedStages)
-        store.saveAuthoredMutes(mutedStages, login: viewer)
+        let suppression = login == nil ? store.loadAuthoredSuppression(login: viewer) : .init(login: viewer)
+        authoredNotifications = AuthoredNotificationPlanner(mutedStages: suppression.stages, snoozes: suppression.snoozes ?? [:])
         state.newAuthoredIDs = []
         login = viewer
+        saveAuthoredSuppression()
         requests = store.loadState(login: viewer)
+    }
+
+    private func saveAuthoredSuppression() {
+        guard let login else { return }
+        store.save(Store.AuthoredSuppression(login: login, stages: authoredNotifications.mutedStages,
+                                             snoozes: authoredNotifications.snoozes))
     }
 
     private func loadFixture(_ url: URL) {
@@ -239,8 +254,12 @@ final class NudgeController: NudgeEngine {
                                                calendar: calendar)
         if requests != before { saveRequests() }
         post(planned)
-        if state.settings.trackAuthored, state.authoredIsComplete, !isStale {
-            postAuthored(authoredNotifications.tick(at: now(), settings: state.settings, calendar: calendar))
+        let stamp = now()
+        let snoozes = authoredNotifications.snoozes
+        authoredNotifications.expireSnoozes(at: stamp)
+        if snoozes != authoredNotifications.snoozes { saveAuthoredSuppression() }
+        if state.settings.trackAuthored, authoredPagesSucceeded, authoredRefreshRequiredSince == nil, !isStale {
+            postAuthored(authoredNotifications.tick(at: stamp, settings: state.settings, calendar: calendar))
         }
         rebuild()
     }

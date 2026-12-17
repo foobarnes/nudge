@@ -36,8 +36,9 @@ struct GitHubClient: Sendable {
 
     struct Authored: Sendable {
         let nodes: [AuthoredNode]
-        let isComplete: Bool
+        let pagesSucceeded: Bool
         let capped: Bool
+        var isComplete: Bool { pagesSucceeded && !capped }
         let notice: SyncProblem?
         let pageCosts: [Int]
     }
@@ -111,7 +112,7 @@ struct GitHubClient: Sendable {
             if page == Self.maxSearchPages { capped = true; break }
             cursor = next
         }
-        return Authored(nodes: nodes, isComplete: complete && errors.isEmpty && !capped, capped: capped,
+        return Authored(nodes: nodes, pagesSucceeded: complete && errors.isEmpty, capped: capped,
                         notice: Self.ssoProblem(errors), pageCosts: costs)
     }
 

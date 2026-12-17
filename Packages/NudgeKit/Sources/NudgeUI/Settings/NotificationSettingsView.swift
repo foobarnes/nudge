@@ -5,7 +5,7 @@ struct NotificationSettingsView: View {
     let state: NudgeState
     let intents: NudgeIntents
     @Environment(\.authoredNotificationsPreview) private var preview
-    @State private var showAuthored = false
+    @State var showAuthored = false
     @State private var newRepo = ""
     @State private var addProblem: String?
 
@@ -100,15 +100,21 @@ struct NotificationSettingsView: View {
     private func addOverride() {
         let repo = newRepo.trimmingCharacters(in: .whitespaces).lowercased()
         guard let problem = Self.validate(repo) else {
-            intents.updateSettings {
-                if isAuthored { $0.authoredRepoRules[repo] = .silent }
-                else { $0.repoRules[repo] = .silent }
-            }
+            addOverride(repo: repo)
             newRepo = ""
             addProblem = nil
             return
         }
         addProblem = problem
+    }
+
+    func addOverride(repo: String) {
+        // Resolve the target before updateSettings takes exclusive access to state.settings.
+        let authored = isAuthored
+        intents.updateSettings {
+            if authored { $0.authoredRepoRules[repo] = .silent }
+            else { $0.repoRules[repo] = .silent }
+        }
     }
 
     static func validate(_ repo: String) -> String? {

@@ -48,10 +48,11 @@ struct RequestState: Codable, Equatable, Sendable {
 
 /// UserDefaults persistence: settings are global, request state is namespaced `state.<login>.*`.
 struct Store {
-    /// Authored mutes belong to the current viewer, even across launches; switching clears the prior viewer's mutes.
-    private struct AuthoredMutes: Codable {
+    /// Switching viewers clears the prior viewer's authored mutes and snoozes.
+    struct AuthoredSuppression: Codable {
         let login: String
-        let stages: [String: Stage]
+        var stages: [String: Stage] = [:]
+        var snoozes: [String: Date]? // Older stores only contain muted stages.
     }
 
     let defaults: UserDefaults
@@ -62,13 +63,13 @@ struct Store {
     func loadState(login: String) -> RequestState { load("state.\(login).requests") ?? RequestState() }
     func save(_ state: RequestState, login: String) { save(state, "state.\(login).requests") }
 
-    func loadAuthoredMutes(login: String) -> [String: Stage] {
-        let saved: AuthoredMutes? = load("state.authoredMutes")
-        return saved?.login == login ? saved?.stages ?? [:] : [:]
+    func loadAuthoredSuppression(login: String) -> AuthoredSuppression {
+        if let saved: AuthoredSuppression = load("state.authoredMutes"), saved.login == login { return saved }
+        return AuthoredSuppression(login: login)
     }
 
-    func saveAuthoredMutes(_ stages: [String: Stage], login: String) {
-        save(AuthoredMutes(login: login, stages: stages), "state.authoredMutes")
+    func save(_ suppression: AuthoredSuppression) {
+        save(suppression, "state.authoredMutes")
     }
 
     private func load<T: Decodable>(_ key: String) -> T? {

@@ -113,15 +113,25 @@ public struct SyncSnapshot: Sendable {
     public let authored: [AuthoredPR]
     public let reviewsAreComplete: Bool
     public let authoredIsComplete: Bool
+    let authoredIsSuccessfullyCapped: Bool
+    let authoredFetchedAt: Date
     public var isComplete: Bool { reviewsAreComplete && authoredIsComplete }
     public let fetchedAt: Date
 
     public init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR] = [],
                 authoredIsComplete: Bool = true) {
+        self.init(prs: prs, isComplete: isComplete, fetchedAt: fetchedAt, authored: authored,
+                  authoredIsComplete: authoredIsComplete, authoredIsSuccessfullyCapped: false, authoredFetchedAt: fetchedAt)
+    }
+
+    init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR], authoredIsComplete: Bool,
+         authoredIsSuccessfullyCapped: Bool, authoredFetchedAt: Date) {
         self.prs = prs
         self.authored = authored
         self.reviewsAreComplete = isComplete
         self.authoredIsComplete = authoredIsComplete
+        self.authoredIsSuccessfullyCapped = authoredIsSuccessfullyCapped
+        self.authoredFetchedAt = authoredFetchedAt
         self.fetchedAt = fetchedAt
     }
 }

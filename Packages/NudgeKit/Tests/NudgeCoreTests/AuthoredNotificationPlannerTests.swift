@@ -232,6 +232,128 @@ struct AuthoredNotificationPlannerTests {
         #expect(result.banners.first?.body == "tinyparse/tinyparse#512 · Handle CRLF line endings in the tokenizer\n“Use <escaped> text here.”")
     }
 
+    @Test func bannersCreditOnlyTheReviewerWhoGaveTheVerdict() throws {
+        let data = try Data(contentsOf: fixtureURL("authored-stages.json"))
+        let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: JSON])
+        let base = try #require(fixture["base"])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        for requestedChanges in [true, false] {
+            var json = base
+            json["latestReviews"] = ["nodes": [
+                ["author": ["login": "alice"], "state": requestedChanges ? "CHANGES_REQUESTED" : "COMMENTED",
+                 "submittedAt": "2026-12-17T14:20:00Z", "bodyText": "This one blocks.", "comments": ["totalCount": 2]],
+                ["author": ["login": "bob"], "state": "COMMENTED", "submittedAt": "2026-12-17T14:30:00Z",
+                 "bodyText": "Small nit.", "comments": ["totalCount": 3]]
+            ] as [JSON]]
+            let node = try decoder.decode(AuthoredNode.self, from: JSONSerialization.data(withJSONObject: json))
+            let authored = StageResolver.resolve(node, viewer: "octocat", now: now)
+            var planner = AuthoredNotificationPlanner()
+            _ = planner.ingest([], at: now, settings: defaults, calendar: calendar)
+            let result = planner.ingest([authored], at: now, settings: defaults, calendar: calendar)
+            let banner = try #require(result.banners.first)
+            if requestedChanges {
+                #expect(banner.title == "alice requested changes")
+                #expect(banner.body.hasSuffix("“This one blocks.”"))
+            } else {
+                #expect(authored.commentCount == 5)
+                #expect(banner.title == "bob left 3 comments")
+                #expect(banner.body.hasSuffix("“Small nit.”"))
+            }
+        }
+    }
+
+    @Test func pillOnlyRemindersNeverPostBanners() {
+        var settings = defaults
+        settings.authoredAlerts[.checksFailed] = .pill
+        settings.authoredReminder = 60
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([pr(.failing)], at: now, settings: settings, calendar: calendar)
+        let due = planner.tick(at: now.addingTimeInterval(60), settings: settings, calendar: calendar)
+        #expect(due.banners.isEmpty)
+        #expect(due.cueIDs == ["pr-1"])
+    }
+
+    @Test func oneBannerCombinesOptedInProgressWithYourMoveUpdates() {
+        var settings = defaults
+        settings.authoredAlerts[.approvalProgress] = .banner
+        settings.authoredAlerts[.merged] = .banner
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([], at: now, settings: settings, calendar: calendar)
+        let updates = planner.ingest([pr(.partial, 2), pr(.merged, 3), pr(.failing)], at: now,
+                                     settings: settings, calendar: calendar)
+        #expect(updates.banners.count == 1)
+        #expect(updates.banners.first?.title == "Updates on 3 of your PRs")
+        #expect(updates.banners.first?.body == "Checks failed on #1 · #2 approved · #3 merged")
+        #expect(updates.banners.first?.authoredStages.count == 3)
+    }
+
+    @Test func dismissedApprovalDoesNotResurfaceWhenWorkResumes() {
+        var settings = defaults
+        settings.authoredAlerts[.approvalProgress] = .banner
+        let evening = now.addingTimeInterval(2 * 3600)
+        var planner = AuthoredNotificationPlanner()
+        let first = pr(.partial)
+        _ = planner.ingest([first], at: now, settings: settings, calendar: calendar)
+        _ = planner.ingest([pr(.partial, approvers: ["alice", "bob"])], at: evening, settings: settings, calendar: calendar)
+        _ = planner.ingest([first], at: evening.addingTimeInterval(60), settings: settings, calendar: calendar)
+        let morning = planner.tick(at: now.addingTimeInterval(16 * 3600), settings: settings, calendar: calendar)
+        #expect(morning.banners.isEmpty && morning.cueIDs.isEmpty)
+    }
+
+    @MainActor @Test func wakeWaitsForFreshAuthoredStateBeforeReleasingQueuedEvents() {
+        let clock = TestClock(now)
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { clock.now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ stage: Stage, authoredFetchedAt: Date? = nil) {
+            let snapshot = SyncSnapshot(prs: [], isComplete: true, fetchedAt: clock.now, authored: [pr(stage)],
+                                        authoredIsComplete: true, authoredIsSuccessfullyCapped: false,
+                                        authoredFetchedAt: authoredFetchedAt ?? clock.now)
+            controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
+        }
+        sync(.inReview)
+        clock.advance(2 * 3600)
+        sync(.failing)
+        let evening = clock.now
+        clock.advance(14 * 3600)
+        controller.handleWake()
+        controller.tick()
+        #expect(posted.isEmpty)
+        sync(.failing, authoredFetchedAt: evening)
+        #expect(posted.isEmpty)
+        sync(.inReview)
+        #expect(posted.isEmpty)
+        sync(.ready)
+        #expect(posted.map(\.title) == ["Ready to merge"])
+    }
+
+    @MainActor @Test func snoozeSurvivesRelaunchAndExpiresAtItsOriginalDeadline() throws {
+        let store = Store(defaults: freshDefaults())
+        store.save(defaults)
+        let clock = TestClock(now)
+        func launch(viewer: String = "octocat") -> NudgeController {
+            let controller = NudgeController(state: NudgeState(), store: store, source: .fixture(fixtureURL("zero-prs.json")),
+                                             now: { clock.now }, calendar: calendar)
+            controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: clock.now,
+                authored: [pr(.failing)]), viewer: viewer, orgs: [], capped: false, notice: nil)))
+            return controller
+        }
+        let first = launch()
+        first.snoozeAuthored(try #require(first.state.authoredNeedsYou.first), .minutes(60))
+        clock.advance(3599)
+        let relaunched = launch()
+        #expect(relaunched.state.authoredNeedsYou.isEmpty)
+        clock.advance(1)
+        relaunched.tick()
+        let current = try #require(relaunched.state.authoredNeedsYou.first)
+        relaunched.snoozeAuthored(current, .minutes(60))
+        #expect(launch(viewer: "another-viewer").state.authoredNeedsYou.count == 1)
+        #expect(launch().state.authoredNeedsYou.count == 1)
+    }
+
     private func pr(_ stage: Stage, _ number: Int = 1, createdAt: Date? = nil,
                     approvers: [String] = ["alice"]) -> AuthoredPR {
         AuthoredPR(prID: "pr-\(number)", repo: "acme/api", title: "PR \(number)", headRef: "feature",
@@ -240,6 +362,7 @@ struct AuthoredNotificationPlannerTests {
                    reviewers: stage == .inReview ? [] : approvers.map { ReviewerState(login: $0, verdict: .approved) },
                    failingChecks: ["lint", "test"], checkCounts: CheckCounts(failed: 2, total: 14), commentCount: 3,
                    latestFeedback: "First line\nsecond line", feedbackAuthor: "alice",
-                   diff: DiffStat(additions: 8, deletions: 1, files: 4))
+                   diff: DiffStat(additions: 8, deletions: 1, files: 4),
+                   notificationReview: .init(author: "alice", excerpt: "First line", inlineCommentCount: 3))
     }
 }

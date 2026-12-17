@@ -149,6 +149,45 @@ import Testing
         #expect(await transport.count("AuthoredStates") == 0)
     }
 
+    @MainActor @Test func cappedPagesPlanVisibleChangesButDoNotExpireMissingMutes() async throws {
+        let visible = Mutex("failing")
+        let (engine, transport) = engine(authored: true) { op, vars, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored":
+                let stage = visible.withLock { $0 }
+                if stage == "error" { return FakeResponse(status: 429, json: [:]) }
+                let nodes = try stage.isEmpty ? [] : [Self.authoredNode(stage)]
+                return .data(waitingPage(nodes: nodes, next: (vars["cursor"] ?? "page") + "+"))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { self.clock.now }, calendar: newYork)
+        controller.updateSettings { $0.trackAuthored = true }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ stage: String) async throws {
+            visible.withLock { $0 = stage }
+            clock.advance(15)
+            await engine.trigger(.timer)
+            controller.apply(try #require(updates.all.last))
+        }
+        try await sync("failing")
+        controller.mute(try #require(controller.state.authoredNeedsYou.first))
+        try await sync("")
+        try await sync("failing")
+        #expect(controller.state.authoredNeedsYou.isEmpty)
+        #expect(posted.isEmpty)
+        try await sync("ready")
+        #expect(controller.state.authoredNeedsYou.first?.pr.stage == .ready)
+        #expect(posted.map(\.title) == ["Ready to merge"])
+        try await sync("error")
+        #expect(posted.count == 1)
+        #expect(await transport.count("AuthoredStates") == 0)
+    }
+
     @Test func expensivePagesSlowPeriodicAuthoredSyncAndManualAndWakeStillRefresh() async {
         let (engine, transport) = engine(authored: true) { op, _, _ in
             switch op {
