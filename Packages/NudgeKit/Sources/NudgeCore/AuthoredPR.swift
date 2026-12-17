@@ -76,6 +76,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let labels: [String]
     public let diff: DiffStat?
     public let isDraft: Bool
+    public let githubReportsMergeBlocked: Bool
     public let autoMergeAllowed: Bool
     public let autoMergeEnabled: Bool
     public let defaultMergeMethod: String?
@@ -85,7 +86,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
                 reviewers: [ReviewerState] = [], failingChecks: [String] = [], checkCounts: CheckCounts = CheckCounts(),
                 commentCount: Int = 0, latestFeedback: String? = nil, feedbackAuthor: String? = nil, labels: [String] = [],
                 diff: DiffStat? = nil, isDraft: Bool = false, autoMergeAllowed: Bool = false,
-                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil) {
+                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false) {
         self.prID = prID
         self.repo = repo
         self.title = title
@@ -106,6 +107,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.labels = labels
         self.diff = diff
         self.isDraft = isDraft || stage == .draft
+        self.githubReportsMergeBlocked = githubReportsMergeBlocked
         self.autoMergeAllowed = autoMergeAllowed
         self.autoMergeEnabled = autoMergeEnabled
         self.defaultMergeMethod = defaultMergeMethod

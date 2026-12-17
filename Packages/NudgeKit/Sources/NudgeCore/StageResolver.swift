@@ -80,7 +80,8 @@ enum StageResolver {
             latestFeedback: feedback?.review.bodyText?.split(whereSeparator: \.isNewline).first.map(String.init),
             feedbackAuthor: feedback?.login, labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
             isDraft: node.isDraft, autoMergeAllowed: node.repository.autoMergeAllowed ?? false,
-            autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod)
+            autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod,
+            githubReportsMergeBlocked: node.mergeStateStatus == "BLOCKED")
     }
 
     private struct SubmittedReview {

@@ -11,6 +11,16 @@ struct StageTrack: View {
     var showsNodes = true
 
     var body: some View {
+        if let opened {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                content(now: context.date)
+            }
+        } else {
+            content(now: .now)
+        }
+    }
+
+    private func content(now: Date) -> some View {
         HStack(spacing: 8) {
             if showsNodes {
                 HStack(spacing: 2) {
@@ -23,16 +33,19 @@ struct StageTrack: View {
                 .motion(Motion.crossfade, value: track)
             }
             if let opened {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(verbatim: AuthoredPR.ageLabel(from: opened, to: context.date))
-                }
-                .font(Tokens.Typo.chip).monospacedDigit()
-                .foregroundStyle(Tokens.Palette.secondary)
+                Text(verbatim: AuthoredPR.ageLabel(from: opened, to: now))
+                    .font(Tokens.Typo.chip).monospacedDigit()
+                    .foregroundStyle(Tokens.Palette.secondary)
             }
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pr.trackWords)
+        .accessibilityLabel(spokenDetail(now: now))
+    }
+
+    func spokenDetail(now: Date) -> String {
+        let age = opened.map { "opened \(Format.spoken(now.timeIntervalSince($0))) ago" }
+        return [showsNodes ? pr.trackWords : nil, age].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func node(_ symbol: String, _ color: Color) -> some View {

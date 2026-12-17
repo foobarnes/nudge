@@ -189,7 +189,7 @@ extension AuthoredPR {
                 .compactMap { $0 }.joined(separator: " · ")
         case .inReview: Self.list(pending).map { "Waiting on \($0)" } ?? "Waiting on review"
         case .draft: "Draft · only listed if you include drafts"
-        case .blocked: "Merge readiness is unconfirmed"
+        case .blocked: mergeReadiness
         case .merged: "Merged"
         }
         return "\(what) · \(whoseMove)"
@@ -219,14 +219,15 @@ extension AuthoredPR {
         case .partial: reviewWords
         case .inReview: "In review"
         case .draft: "Draft"
-        case .blocked: "Merge readiness unconfirmed"
+        case .blocked: mergeReadiness
         case .merged: "Merged"
         }
     }
 
     /// The track in words: "checks failed, 1 of 2 approved, merge blocked".
     var trackWords: String {
-        "\(track.checks.words), \(track.reviews == .partial ? reviewWords : track.reviews.words), \(track.merge.words)"
+        let merge = stage == .blocked ? mergeReadiness : track.merge.words
+        return "\(track.checks.words), \(track.reviews == .partial ? reviewWords : track.reviews.words), \(merge)"
     }
 
     private var reviewWords: String { "\(approvalProgress) approved" }
@@ -272,8 +273,12 @@ extension AuthoredPR {
             if track.checks == .failed { return "Blocked until checks pass" }
             if track.checks == .running { return "Waits on checks" }
             if track.reviews == .changes { return "Blocked until the changes are approved" }
-            return "Merge readiness is unconfirmed"
+            return mergeReadiness
         }
+    }
+
+    private var mergeReadiness: String {
+        githubReportsMergeBlocked ? "GitHub reports that merging is blocked" : "Merge readiness is unconfirmed"
     }
 
     /// "Checks failed 40m ago": when the current stage began. nil when GitHub didn't say.
@@ -291,7 +296,7 @@ extension AuthoredPR {
         case .partial: "Last approval \(ago)"
         case .inReview: "In review for \(age)"
         case .draft: "Draft for \(age)"
-        case .blocked: "Blocked for \(age)"
+        case .blocked: githubReportsMergeBlocked ? "Blocked for \(age)" : "Merge readiness unconfirmed for \(age)"
         case .merged: "Merged \(ago)"
         }
     }

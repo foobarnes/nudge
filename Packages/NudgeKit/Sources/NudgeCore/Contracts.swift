@@ -441,6 +441,7 @@ public final class NudgeState {
     public var snoozedRows: [PRRow] = []
     public var authoredRows: [AuthoredRow] = []
     public var authoredIsComplete = true
+    public internal(set) var authoredIsLoading = false
     public internal(set) var hasHiddenAuthoredRows = false
     public var newAuthoredIDs: Set<String> = []
     public var listFilter: ListFilterMode = .all

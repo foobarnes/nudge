@@ -152,6 +152,37 @@ struct AuthoredHoverCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .vertical) {
+                details
+                ScrollView { details }
+                    .frame(height: 340)
+                    .accessibilityLabel("Pull request details")
+            }
+            .frame(maxHeight: 340)
+
+            HStack(spacing: Tokens.Space.actionsGap) {
+                Button(action: open) { Label("Open on GitHub", systemImage: "arrow.up.right") }
+                    .buttonStyle(MiniButtonStyle(role: .primary))
+                Button { HoverCardCopy.copy(pr.url.absoluteString, flag: $copiedLink) } label: {
+                    Label(copiedLink ? "Copied" : "Copy link", systemImage: copiedLink ? "checkmark" : "link")
+                        .contentTransition(.opacity)
+                }
+                .buttonStyle(MiniButtonStyle())
+                .animation(Motion.crossfade, value: copiedLink)
+            }
+            .labelStyle(MiniLabelStyle())
+            .padding(.top, 2)
+        }
+        .padding(14)
+        .frame(width: 360, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Tokens.Palette.text)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Details for \(pr.title)")
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: pr.title)
                 .font(Tokens.Typo.rowTitle)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,40 +212,14 @@ struct AuthoredHoverCard: View {
             status
 
             timeLine
-
-            HStack(spacing: Tokens.Space.actionsGap) {
-                Button(action: open) { Label("Open on GitHub", systemImage: "arrow.up.right") }
-                    .buttonStyle(MiniButtonStyle(role: .primary))
-                Button { HoverCardCopy.copy(pr.url.absoluteString, flag: $copiedLink) } label: {
-                    Label(copiedLink ? "Copied" : "Copy link", systemImage: copiedLink ? "checkmark" : "link")
-                        .contentTransition(.opacity)
-                }
-                .buttonStyle(MiniButtonStyle())
-                .animation(Motion.crossfade, value: copiedLink)
-            }
-            .labelStyle(MiniLabelStyle())
-            .padding(.top, 2)
         }
-        .padding(14)
-        .frame(width: 360, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .foregroundStyle(Tokens.Palette.text)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Details for \(pr.title)")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Reviewers with their verdicts, then the checks and merge lines, in one filled box.
     private var status: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if pr.reviewers.count > 5 {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 7) { reviewerRows }
-                }
-                .frame(height: 136)
-                .accessibilityLabel("Reviewers")
-            } else {
-                reviewerRows
-            }
+            reviewerRows
             line(pr.track.checks.symbol, pr.track.checks.color, pr.checksLine)
             line(Glyph.merge, pr.track.merge.color, pr.mergeLine)
         }

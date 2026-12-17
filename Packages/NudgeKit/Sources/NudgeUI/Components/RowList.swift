@@ -18,6 +18,7 @@ struct RowList: View {
     var live: Bool
     var cardEdge: Edge = .bottom
     var activeID: String? = nil
+    var onRowVisibility: ((String, Bool) -> Void)? = nil
     var reveal: Reveal? = nil
     /// Sections folded shut by their header. The dropdown owns this so its arrow keys skip folded rows.
     var collapsed: Binding<Set<ListSection.Kind>>? = nil
@@ -56,10 +57,12 @@ struct RowList: View {
                                 let index = order[entry.id] ?? 0
                                 row(entry, showsAvatar: filter == .all)
                                     .id(entry.id)
+                                    .onScrollVisibilityChange { visible in onRowVisibility?(entry.id, visible) }
+                                    .onDisappear { onRowVisibility?(entry.id, false) }
                                     .opacity(reveal?.shown == false ? 0 : 1)
                                     .offset(y: rowOffset)
                                     .animation(reveal.map { $0.animation(index, $0.shown) }, value: reveal?.shown)
-                                    .transition(.asymmetric(
+                                    .transition(reduceMotion ? .opacity : .asymmetric(
                                         insertion: .move(edge: .leading).combined(with: .opacity),
                                         removal: .move(edge: .trailing).combined(with: .opacity)))
                             }
@@ -92,11 +95,15 @@ struct RowList: View {
 
     /// The widget card's stand-in for an empty filter; the dropdown shows its own, larger message.
     private var emptyNote: some View {
-        Text(ListEmptyMessage.authored(in: state)?.title ?? "Nothing is waiting on your review.")
-            .font(Tokens.Typo.rowSubtitle)
-            .foregroundStyle(Tokens.Palette.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
+        let message = ListEmptyMessage.authored(in: state)
+        return VStack(spacing: 3) {
+            Text(message?.title ?? "Nothing is waiting on your review.")
+            if let detail = message?.detail { Text(detail) }
+        }
+        .font(Tokens.Typo.rowSubtitle)
+        .foregroundStyle(Tokens.Palette.secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
     }
 
     private var rowOffset: CGFloat {
@@ -144,20 +151,23 @@ struct ListSectionHeader: View {
 
 enum ListEmptyMessage: Equatable {
     case loadingAuthored, incompleteAuthored, waitingHidden, authoredHidden, noOpenAuthored
+    case syncProblem(SyncProblem)
 
     @MainActor static func authored(in state: NudgeState) -> Self? {
         guard state.effectiveListFilter != .review else { return nil }
-        // The All filter keeps its review sync error (including recovery instructions).
-        if state.effectiveListFilter == .all, state.status.problem != nil { return nil }
-        if state.status == .starting { return .loadingAuthored }
+        if let problem = state.status.problem { return .syncProblem(problem) }
+        if state.status == .starting || state.authoredIsLoading { return .loadingAuthored }
         if !state.authoredIsComplete { return .incompleteAuthored }
-        if !state.settings.showWaitingOnOthers, !state.authoredWaiting.isEmpty { return .waitingHidden }
+        if !state.settings.showWaitingOnOthers, state.authoredWaiting.contains(where: { $0.pr.stage != .merged }) {
+            return .waitingHidden
+        }
         if state.hasHiddenAuthoredRows { return .authoredHidden }
         return state.effectiveListFilter == .mine ? .noOpenAuthored : nil
     }
 
     var title: String {
         switch self {
+        case let .syncProblem(problem): problem.message
         case .loadingAuthored: "Looking for your pull requests."
         case .incompleteAuthored: "Your pull requests could not be fully loaded."
         case .waitingHidden: "Your pull requests are waiting on others."
@@ -169,7 +179,7 @@ enum ListEmptyMessage: Equatable {
     var symbol: String? {
         switch self {
         case .loadingAuthored: nil
-        case .incompleteAuthored: "exclamationmark.triangle"
+        case .incompleteAuthored, .syncProblem: "exclamationmark.triangle"
         case .waitingHidden, .authoredHidden: "eye.slash"
         case .noOpenAuthored: "sparkles"
         }
@@ -177,6 +187,7 @@ enum ListEmptyMessage: Equatable {
 
     var detail: String? {
         switch self {
+        case let .syncProblem(problem): problem.fix
         case .waitingHidden: "Turn on Show Waiting on others in List settings to see them."
         case .noOpenAuthored: "PRs you open show up here with their stage."
         default: nil

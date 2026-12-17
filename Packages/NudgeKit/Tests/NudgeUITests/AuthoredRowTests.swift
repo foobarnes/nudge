@@ -1,5 +1,5 @@
 import Foundation
-import NudgeCore
+@testable import NudgeCore
 @testable import NudgeUI
 import SwiftUI
 import Testing
@@ -130,6 +130,9 @@ import Testing
         let unknown = pr(.blocked, track: Track(reviews: .approved))
         #expect(unknown.mergeLine == "Merge readiness is unconfirmed")
         #expect(unknown.stageTooltip == "Merge readiness is unconfirmed · their move")
+        let known = pr(.blocked, track: Track(reviews: .approved), githubReportsMergeBlocked: true)
+        #expect(known.mergeLine == "GitHub reports that merging is blocked")
+        #expect(known.stageTooltip == "GitHub reports that merging is blocked · their move")
     }
 
     @Test func approvalProgressMatchesChipAndSpokenLabels() {
@@ -147,17 +150,19 @@ import Testing
         let reviewers = (0..<40).map { ReviewerState(login: "reviewer-\($0)", verdict: .pending) }
         let small = AuthoredHoverCard(row: AuthoredRow(pr: pr(.inReview, reviewers: Array(reviewers.prefix(5)))), open: {}, now: now)
         let large = AuthoredHoverCard(row: AuthoredRow(pr: pr(.inReview, reviewers: reviewers)), open: {}, now: now)
-        let smallHeight = Snapshot.render(small, width: 360).height
-        let largeHeight = Snapshot.render(large, width: 360).height
-        #expect(largeHeight <= smallHeight + 50)
+        let smallHeight = Snapshot.render(small, width: 360).rep.size.height
+        let largeHeight = Snapshot.render(large, width: 360).rep.size.height
+        #expect(largeHeight > smallHeight)
+        #expect(largeHeight < 450)
         #expect(large.summary.contains("reviewer-39: Pending"))
     }
 
     private func pr(_ stage: Stage, track: Track = Track(), reviewers: [ReviewerState] = [],
-                    feedbackAuthor: String? = nil) -> AuthoredPR {
+                    feedbackAuthor: String? = nil, githubReportsMergeBlocked: Bool = false) -> AuthoredPR {
         AuthoredPR(prID: "1", repo: "acme/api", title: "Fix a bug", headRef: "fix", baseRef: "main", number: 1,
                    url: URL(string: "https://github.com/acme/api/pull/1")!, createdAt: now,
-                   stage: stage, track: track, reviewers: reviewers, feedbackAuthor: feedbackAuthor)
+                   stage: stage, track: track, reviewers: reviewers, feedbackAuthor: feedbackAuthor,
+                   githubReportsMergeBlocked: githubReportsMergeBlocked)
     }
 
     @Test func keyboardSelectionFollowsIdentityAndIgnoresFoldedRows() throws {
@@ -176,7 +181,10 @@ import Testing
         // Return, Command-Return and Space all resolve the entry against what is visible now.
         #expect(selection.entry(in: Array(entries.reversed()))?.id == selected.id)
         #expect(selection.entry(in: waiting) == nil)
-        selection.clearIfMissing(from: waiting.map(\.id))
+        #expect(selection.shortcutEntry(in: entries, visibleIDs: [selected.id])?.id == selected.id)
+        #expect(selection.shortcutEntry(in: entries, visibleIDs: []) == nil)
+        #expect(selection.shortcutEntry(in: Array(entries.reversed()), visibleIDs: [selected.id]) == nil)
+        selection.update(afterReordering: waiting.map(\.id))
         #expect(selection.entry(in: entries) == nil)
         let emptyMove = selection.move(1, in: [])
         #expect(!emptyMove)
@@ -196,6 +204,9 @@ import Testing
         state.status = .ok(lastSync: now)
         state.authoredIsComplete = false
         #expect(ListEmptyMessage.authored(in: state) == .incompleteAuthored)
+        state.authoredIsLoading = true
+        #expect(ListEmptyMessage.authored(in: state) == .loadingAuthored)
+        state.authoredIsLoading = false
         state.authoredIsComplete = true
         state.settings.showWaitingOnOthers = false
         state.authoredRows = [AuthoredRow(pr: pr(.inReview))]
@@ -207,6 +218,40 @@ import Testing
         #expect(ListEmptyMessage.authored(in: state) == .noOpenAuthored)
         state.settings.trackAuthored = false
         #expect(ListEmptyMessage.authored(in: state) == nil)
+    }
+
+    @Test func failedAuthoredListUsesGlobalSyncProblemAndMergedRowsAreNotWaiting() {
+        let state = NudgeState.sampleAuthored(filter: .mine, now: now)
+        state.authoredRows = []
+        state.authoredIsComplete = false
+        let problem = SyncProblem(message: "Not signed in to GitHub.", fix: "Run gh auth login")
+        state.status = .stale(lastSync: nil, problem: problem)
+        #expect(ListEmptyMessage.authored(in: state)?.detail == problem.fix)
+
+        state.status = .ok(lastSync: now)
+        state.authoredIsComplete = true
+        state.settings.showWaitingOnOthers = false
+        state.authoredRows = [AuthoredRow(pr: pr(.merged))]
+        #expect(ListEmptyMessage.authored(in: state) == .noOpenAuthored)
+    }
+
+    @Test func longTitleAndLongChecksKeepTheCardShort() {
+        let title = String(repeating: "Wide title text with multiple words ", count: 7)
+        let checks = (0..<3).map { "check-\($0) " + String(repeating: "W", count: 240) }
+        let reviewers = (0..<20).map { ReviewerState(login: "reviewer-\($0)", verdict: .pending) }
+        let pr = AuthoredPR(prID: "long", repo: "sample/probe", title: title, headRef: "sample", baseRef: "main",
+                           number: 12, url: URL(string: "https://example.invalid")!, createdAt: now,
+                           stage: .failing, track: Track(checks: .failed), reviewers: reviewers,
+                           failingChecks: checks, checkCounts: CheckCounts(failed: 3, total: 8))
+        let card = AuthoredHoverCard(row: AuthoredRow(pr: pr), open: {}, now: now)
+        #expect(Snapshot.render(card, width: 360).rep.size.height < 450)
+    }
+
+    @Test func ageOnlySpeaksTheDisplayedAgeAndChecksOnlySkipsIt() {
+        let sample = pr(.ready)
+        let opened = now.addingTimeInterval(-5 * 86_400)
+        #expect(StageTrack(pr: sample, opened: opened, showsNodes: false).spokenDetail(now: now) == "opened 5 days ago")
+        #expect(StageTrack(pr: sample).spokenDetail(now: now) == sample.trackWords)
     }
 
     @Test func ageIsOneUnit() {
