@@ -28,30 +28,23 @@ struct YourPill: View {
         HStack(spacing: 9) {
             Avatar(login: state.viewerLogin ?? "?", size: 22).clipShape(Circle())
             badge(rows.count, tone: top.map { tone($0.stage) } ?? .grey, highlighted: unread)
-            if hovered {
-                ForEach(groups, id: \.first?.pr.stage) { group in
-                    if let pr = group.first?.pr {
-                        HStack(spacing: 4) {
-                            Glyph(name: pr.stage.symbol, size: 11).font(.system(size: 11, weight: .semibold))
-                            Text(verbatim: "\(group.count)")
-                                .font(.system(size: 13, weight: .heavy, design: .rounded)).monospacedDigit()
-                                .contentTransition(.numericText())
-                                .motion(Motion.roll, value: group.count)
+            if alone || hovered {
+                ZStack {
+                    // A single chip can be narrower than the solo label. Keep its space so the pill
+                    // doesn't shrink out from under the pointer and immediately lose hover.
+                    if alone, let top {
+                        HStack(spacing: 9) {
+                            Text("·").foregroundStyle(Tokens.Palette.secondary)
+                            HStack(spacing: 5) {
+                                Glyph(name: top.stage.symbol, size: 14).font(.system(size: 14, weight: .heavy))
+                                Text(verbatim: top.stageLabel).font(Tokens.Typo.pillCount)
+                            }
+                            .foregroundStyle(Tokens.StageColor.text(tone(top.stage)))
                         }
-                        .foregroundStyle(Tokens.StageColor.text(tone(pr.stage)))
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Tokens.StageColor.fill(tone(pr.stage)), in: Capsule())
-                        .transition(.opacity)
+                        .opacity(hovered ? 0 : 1)
                     }
+                    if hovered { stageCounts(groups) }
                 }
-            } else if alone, let top {
-                Text("·").foregroundStyle(Tokens.Palette.secondary)
-                HStack(spacing: 5) {
-                    Glyph(name: top.stage.symbol, size: 14).font(.system(size: 14, weight: .heavy))
-                    Text(verbatim: top.stageLabel).font(Tokens.Typo.pillCount)
-                }
-                .foregroundStyle(Tokens.StageColor.text(tone(top.stage)))
-                .transition(.opacity)
             }
         }
         .padding(.leading, 12).padding(.trailing, 15)
@@ -76,6 +69,26 @@ struct YourPill: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
         .accessibilityHint("Opens the list on Your PRs")
+    }
+
+    private func stageCounts(_ groups: [[AuthoredRow]]) -> some View {
+        HStack(spacing: 9) {
+            ForEach(groups, id: \.first?.pr.stage) { group in
+                if let pr = group.first?.pr {
+                    HStack(spacing: 4) {
+                        Glyph(name: pr.stage.symbol, size: 11).font(.system(size: 11, weight: .semibold))
+                        Text(verbatim: "\(group.count)")
+                            .font(.system(size: 13, weight: .heavy, design: .rounded)).monospacedDigit()
+                            .contentTransition(.numericText())
+                            .motion(Motion.roll, value: group.count)
+                    }
+                    .foregroundStyle(Tokens.StageColor.text(tone(pr.stage)))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Tokens.StageColor.fill(tone(pr.stage)), in: Capsule())
+                    .transition(.opacity)
+                }
+            }
+        }
     }
 
     private func tone(_ stage: Stage) -> Tokens.StageColor.Tone {

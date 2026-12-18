@@ -62,7 +62,6 @@ final class PillController: NSObject, NSWindowDelegate {
     private var testingHold = false
     private var exitTask: Task<Void, Never>?
     private var entryTask: Task<Void, Never>?
-    private var authoredHoverBegan: ContinuousClock.Instant?
     private var hoverHandoff: NSRect?
     private var hoverHandoffTask: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
@@ -165,7 +164,7 @@ final class PillController: NSObject, NSWindowDelegate {
                     self.drag = drag
                     self.settleTask?.cancel()
                     self.entryTask?.cancel()
-                    self.resetAuthoredHover()
+                    self.setAuthoredHover(false)
                     self.endHoverHandoff()
                     self.exitTask?.cancel()
                     self.panel.setFrameOrigin(NSPoint(x: drag.origin.x + mouse.x - drag.start.x,
@@ -310,60 +309,33 @@ final class PillController: NSObject, NSWindowDelegate {
             accessibilityHold = false
             endHoverHandoff()
         }
-        if !state.pillExpanded, sizes.authored != .zero {
-            if timerContains(NSEvent.mouseLocation) { setExpanded(true); return }
-            trackAuthoredHover()
+        if state.pillExpanded || opensOnHover(at: NSEvent.mouseLocation) {
+            setExpanded(true)
             return
         }
-        // While a collapse settles the window is still card-sized; only the capsule itself expands the pill.
-        if !state.pillExpanded, !capsuleContains(NSEvent.mouseLocation) {
-            entryTask?.cancel()
-            entryTask = Task { [weak self] in
-                while let self, !Task.isCancelled, self.panel.frame.contains(NSEvent.mouseLocation) {
-                    if self.capsuleContains(NSEvent.mouseLocation) { self.setExpanded(true); return }
-                    try? await Task.sleep(for: .milliseconds(50))
-                }
-            }
-            return
-        }
-        setExpanded(true)
-    }
-
-    /// Poll only while the pointer is inside the two-pill window, including its transparent gap. Tracking
-    /// AppKit entries alone would miss crossing from the gap into a pill without crossing the window edge.
-    private func trackAuthoredHover() {
+        // The pointer can cross the gap or a pill can appear under it without another window entry.
+        // Recheck the current capsules, not the window (which can still be card-sized during collapse).
         entryTask?.cancel()
         entryTask = Task { [weak self] in
             while let self, !Task.isCancelled {
                 let point = NSEvent.mouseLocation
                 guard self.panel.frame.contains(point), !self.state.pillExpanded, !self.hoverSuppressed else { break }
-                if self.authoredContains(point) {
-                    let now = ContinuousClock.now
-                    if self.authoredHoverBegan == nil {
-                        self.authoredHoverBegan = now
-                        self.chrome.authoredHovered = true
-                        self.wake()
-                    }
-                    if let start = self.authoredHoverBegan, now - start >= .milliseconds(650) {
-                        self.setExpanded(true, fromAuthored: true, hoverRegion: self.authoredCapsuleFrame)
-                        return
-                    }
-                } else {
-                    self.resetAuthoredHover()
-                    if self.timerContains(point) { self.setExpanded(true); return }
-                }
-                try? await Task.sleep(for: .milliseconds(25))
+                if self.opensOnHover(at: point) { self.setExpanded(true); return }
+                self.setAuthoredHover(self.authoredContains(point))
+                try? await Task.sleep(for: .milliseconds(self.sizes.authored == .zero ? 50 : 25))
             }
         }
     }
 
-    private func resetAuthoredHover() {
-        authoredHoverBegan = nil
-        chrome.authoredHovered = false
+    private func setAuthoredHover(_ hovered: Bool) {
+        guard chrome.authoredHovered != hovered else { return }
+        chrome.authoredHovered = hovered
+        wake()
     }
 
     private var authoredCapsuleFrame: NSRect? {
-        guard state.settings.trackAuthored, !state.authoredNeedsYou.isEmpty else { return nil }
+        guard sizes.authored != .zero, state.settings.trackAuthored,
+              state.authoredRows.contains(where: \.needsYou) else { return nil }
         return contentFrame(for: sizes.authored)
             .offsetBy(dx: sizes.authoredOffset.width, dy: -sizes.authoredOffset.height)
     }
@@ -399,20 +371,19 @@ final class PillController: NSObject, NSWindowDelegate {
         hoverHandoffTask = nil
     }
 
-    private func timerContains(_ point: NSPoint) -> Bool {
-        let size = sizes.timer
-        return size != .zero && contentFrame(for: size).contains(point)
-    }
-
-    private func capsuleContains(_ point: NSPoint) -> Bool {
-        contentFrame(for: sizes.collapsed).insetBy(dx: -4, dy: -4).contains(point)
+    /// Hovering your pill previews stage counts only. Keep the original hit slop for a lone review pill.
+    private func opensOnHover(at point: NSPoint) -> Bool {
+        if sizes.authored == .zero {
+            return contentFrame(for: sizes.collapsed).insetBy(dx: -4, dy: -4).contains(point)
+        }
+        return sizes.timer != .zero && contentFrame(for: sizes.timer).contains(point)
     }
 
     /// Resizing rebuilds the tracking area and can emit a spurious exit; debounce and confirm with the cursor.
     private func mouseExited() {
         exitTask?.cancel()
         entryTask?.cancel()
-        if !panel.frame.contains(NSEvent.mouseLocation) { resetAuthoredHover() }
+        if !panel.frame.contains(NSEvent.mouseLocation) { setAuthoredHover(false) }
         guard drag?.moving != true, glideLink == nil else { return }
         exitTask = after(0.15) { [weak self] in
             guard let self else { return }
@@ -421,7 +392,7 @@ final class PillController: NSObject, NSWindowDelegate {
                 return
             }
             self.hoverSuppressed = false
-            self.resetAuthoredHover()
+            self.setAuthoredHover(false)
             self.collapseIfOutside()
         }
     }
@@ -461,7 +432,7 @@ final class PillController: NSObject, NSWindowDelegate {
 
     private func setExpanded(_ expanded: Bool, fromAuthored: Bool = false, hoverRegion: NSRect? = nil) {
         entryTask?.cancel()
-        resetAuthoredHover()
+        setAuthoredHover(false)
         if expanded {
             dimTask?.cancel()
             state.pillDimmed = false
@@ -506,6 +477,7 @@ final class PillController: NSObject, NSWindowDelegate {
 
     private func scheduleDim() {
         dimTask?.cancel()
+        guard !chrome.authoredHovered else { return }
         dimTask = after(3) { [weak self] in
             guard let self, !self.state.pillExpanded else { return }
             self.state.pillDimmed = true
