@@ -92,17 +92,6 @@ extension Stage {
         case .merged: Glyph.merge
         }
     }
-
-    /// The Fix my PR condition this stage answers to, if any.
-    var fixStage: ReviewAction.FixStage? {
-        switch self {
-        case .failing: .failing
-        case .changes: .changes
-        case .comments: .comments
-        case .conflict: .conflict
-        default: nil
-        }
-    }
 }
 
 /// What the violet button does for a PR of yours. It follows the stage.
@@ -157,12 +146,6 @@ extension AuthoredPR {
         case .running, .draft, .blocked: .open
         case .merged: nil
         }
-    }
-
-    /// The actions the split menu can run alone on this PR: scoped to Fix my PR and to this stage.
-    func fixActions(in actions: [ReviewAction]) -> [ReviewAction] {
-        guard let fixStage = stage.fixStage else { return [] }
-        return actions.filter { $0.runOn.contains(.fixMyPR) && $0.fixWhen.contains(fixStage) }
     }
 
     var whoseMove: String { stage.isYourMove ? "your move" : "their move" }

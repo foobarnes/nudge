@@ -138,6 +138,22 @@ enum SearchNode<PR: Decodable & Sendable>: Decodable, Sendable {
 struct GraphQLError: Decodable, Sendable {
     let type: String?
     let message: String
+    /// The index for an error on a top-level `nodes` element, rather than on one of its fields.
+    let nodeIndex: Int?
+
+    private enum CodingKeys: String, CodingKey { case type, message, path }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        type = try fields.decodeIfPresent(String.self, forKey: .type)
+        message = try fields.decode(String.self, forKey: .message)
+        if var path = try? fields.nestedUnkeyedContainer(forKey: .path),
+           (try? path.decode(String.self)) == "nodes", let index = try? path.decode(Int.self), path.isAtEnd {
+            nodeIndex = index
+        } else {
+            nodeIndex = nil
+        }
+    }
 }
 
 struct GraphQLResponse<D: Decodable & Sendable>: Decodable, Sendable {
@@ -242,6 +258,8 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
         let submittedAt: Date?
         let bodyText: String?
         let comments: Comments?
+
+        var firstInlineBodyText: String? { comments?.nodes?.compactMap { $0?.bodyText }.first }
     }
 
     struct CommitNode: Decodable, Sendable {

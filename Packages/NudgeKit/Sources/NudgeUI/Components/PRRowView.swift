@@ -226,10 +226,11 @@ struct AuthoredRowView: View {
     @State private var textHovered = false
     @State private var actionsHovered = false
     @State private var chipHovered = false
+    @State private var showSnooze = false
     @State private var actionLabel = ActionLabel()
 
     private var pr: AuthoredPR { row.pr }
-    private var revealed: Bool { hovered || isActive }
+    private var revealed: Bool { hovered || isActive || showSnooze }
     private var cardID: String { ListEntry.authored(row).id }
 
     var body: some View {
@@ -241,8 +242,12 @@ struct AuthoredRowView: View {
                        rowHovered: hovered, actionsHovered: actionsHovered || chipHovered)
             .contextMenu {
                 AuthoredRowContextMenu(row: row, state: state, intents: intents, open: open,
-                                       showDetails: { cards.toggle(cardID) })
+                                       customSnooze: { showSnooze = true }, showDetails: { cards.toggle(cardID) })
             }
+            .popover(isPresented: $showSnooze, arrowEdge: cardEdge) {
+                SnoozeMenu(authored: row, state: state, intents: intents) { showSnooze = false }
+            }
+            .onChange(of: showSnooze) { _, open in cards.popoverOpen = open }
             .motion(Motion.crossfade, value: revealed)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(pr.accessibilityLabel())
@@ -250,6 +255,9 @@ struct AuthoredRowView: View {
             .accessibilityActions {
                 if let action = pr.primaryAction, action != .open {
                     Button(action.label) { perform(action) }
+                }
+                if row.snoozedUntil != nil {
+                    Button("Unsnooze") { intents.unsnoozeAuthored(row) }
                 }
                 Button("Mute until it needs you") { intents.mute(row) }
             }
@@ -285,6 +293,12 @@ struct AuthoredRowView: View {
                 Group {
                     if revealed {
                         actions
+                    } else if let until = row.snoozedUntil {
+                        Label("back at \(Format.weekdayTimeIfNotToday(until))", systemImage: "moon.fill")
+                            .labelStyle(MiniLabelStyle())
+                            .font(Tokens.Typo.rowSubtitle)
+                            .foregroundStyle(Tokens.Palette.secondary)
+                            .fixedSize()
                     } else {
                         detail
                     }
@@ -358,10 +372,13 @@ struct AuthoredRowView: View {
                 SplitIconMenuButton(symbol: action.symbol, label: action.label, menuLabel: "More actions", role: .accent) {
                     act { perform(action) }
                 } menu: {
-                    AuthoredActionMenu(row: row, state: state, intents: intents, open: open, act: act)
+                    AuthoredActionMenu(row: row, state: state, intents: intents, open: open,
+                                       customSnooze: { showSnooze = true }, act: act)
                 }
             }
-            if pr.stage != .merged {
+            if row.snoozedUntil != nil {
+                IconButton(symbol: "sun.max", label: "Unsnooze") { act { intents.unsnoozeAuthored(row) } }
+            } else if pr.stage != .merged {
                 IconButton(symbol: "bell.slash", label: "Mute until it needs you") { act { intents.mute(row) } }
             }
             // The violet button already opens it when there is nothing else to do.
@@ -387,21 +404,19 @@ struct AuthoredRowView: View {
     }
 }
 
-/// The split button's menu: matching Fix my PR actions or merge methods, then Open and Copy Link.
+/// The split button's menu: matching Fix my PR actions or merge methods, then Snooze, Open and Copy Link.
 struct AuthoredActionMenu: View {
     let row: AuthoredRow
     let state: NudgeState
     let intents: NudgeIntents
     let open: () -> Void
+    let customSnooze: () -> Void
     var act: (() -> Void) -> Void = { $0() }
 
     var body: some View {
-        if row.pr.stage.fixStage != nil {
-            let fixes = row.pr.fixActions(in: state.settings.actions)
-            ForEach(fixes) { action in
-                Button { act { intents.runFix(row, action.id) } } label: { Label(action.name, systemImage: action.symbol) }
-            }
-            if fixes.isEmpty { Text("No Fix my PR actions yet") }
+        let fixes = AuthoredFixActionItems(row: row, state: state, intents: intents, act: act)
+        if !fixes.actions.isEmpty {
+            fixes
             Divider()
         }
         if let action = row.pr.primaryAction {
@@ -414,6 +429,7 @@ struct AuthoredActionMenu: View {
             }
             if !methods.isEmpty { Divider() }
         }
+        AuthoredSnoozeItems(row: row, state: state, intents: intents, customSnooze: customSnooze, act: act)
         Button { act(open) } label: { Label("Open on GitHub", systemImage: "arrow.up.right") }
         Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(row.pr.url.absoluteString, forType: .string) } label: {
             Label("Copy Link", systemImage: "link")

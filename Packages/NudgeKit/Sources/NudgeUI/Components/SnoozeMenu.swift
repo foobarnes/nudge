@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Snooze presets with their end times plus a Custom field parsed by `SnoozeParser`.
 struct SnoozeMenu: View {
-    let row: PRRow
+    private let snooze: (SnoozeOption) -> Void
+    private let showsPresets: Bool
     let state: NudgeState
     let intents: NudgeIntents
     let dismiss: () -> Void
@@ -29,30 +30,49 @@ struct SnoozeMenu: View {
         Preset(option: .untilNextWorkDay, title: "Until next work day"),
     ]
 
+    init(row: PRRow, state: NudgeState, intents: NudgeIntents, dismiss: @escaping () -> Void) {
+        self.init(state: state, intents: intents, showsPresets: true, dismiss: dismiss) { intents.snooze(row, $0) }
+    }
+
+    init(authored row: AuthoredRow, state: NudgeState, intents: NudgeIntents, dismiss: @escaping () -> Void) {
+        self.init(state: state, intents: intents, showsPresets: false, dismiss: dismiss) { intents.snoozeAuthored(row, $0) }
+    }
+
+    private init(state: NudgeState, intents: NudgeIntents, showsPresets: Bool, dismiss: @escaping () -> Void,
+                 snooze: @escaping (SnoozeOption) -> Void) {
+        self.state = state
+        self.intents = intents
+        self.showsPresets = showsPresets
+        self.dismiss = dismiss
+        self.snooze = snooze
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Self.presets) { preset in
-                let option = preset.option
-                let end = SnoozeParser.resolve(option, now: .now, config: state.settings.workHours)
-                let disabled = end == nil
-                Button {
-                    choose(option)
-                } label: {
-                    HStack(spacing: 16) {
-                        Text(preset.title)
-                        Spacer(minLength: 0)
-                        Text(end.map { Format.weekdayTimeIfNotToday($0) } ?? "No work days")
-                            .font(Tokens.Typo.menuHint)
-                            .foregroundStyle(option == state.settings.defaultSnooze ? .white.opacity(0.85) : Tokens.Palette.secondary)
+            if showsPresets {
+                ForEach(Self.presets) { preset in
+                    let option = preset.option
+                    let end = SnoozeParser.resolve(option, now: .now, config: state.settings.workHours)
+                    let disabled = end == nil
+                    Button {
+                        choose(option)
+                    } label: {
+                        HStack(spacing: 16) {
+                            Text(preset.title)
+                            Spacer(minLength: 0)
+                            Text(end.map { Format.weekdayTimeIfNotToday($0) } ?? "No work days")
+                                .font(Tokens.Typo.menuHint)
+                                .foregroundStyle(option == state.settings.defaultSnooze ? .white.opacity(0.85) : Tokens.Palette.secondary)
+                        }
                     }
+                    .buttonStyle(MenuItemStyle(selected: option == state.settings.defaultSnooze))
+                    .focused($focus, equals: .preset(preset.id))
+                    .focusEffectDisabled(!keyboardFocusVisible)
+                    .disabled(disabled)
+                    .opacity(disabled ? 0.5 : 1)
                 }
-                .buttonStyle(MenuItemStyle(selected: option == state.settings.defaultSnooze))
-                .focused($focus, equals: .preset(preset.id))
-                .focusEffectDisabled(!keyboardFocusVisible)
-                .disabled(disabled)
-                .opacity(disabled ? 0.5 : 1)
+                Divider().padding(.vertical, 4).padding(.horizontal, 6)
             }
-            Divider().padding(.vertical, 4).padding(.horizontal, 6)
             HStack(spacing: 8) {
                 Text("Custom").font(Tokens.Typo.menuItem).fontWeight(.semibold)
                 TextField("45m", text: $custom)
@@ -75,7 +95,7 @@ struct SnoozeMenu: View {
             .padding(.vertical, 6)
         }
         .padding(6)
-        .frame(width: 320)
+        .frame(width: showsPresets ? 320 : 350)
         .onChange(of: focus) { old, new in
             guard new != nil else { return }
             if old == nil, !initialFocusSeen { initialFocusSeen = true; return }
@@ -86,7 +106,7 @@ struct SnoozeMenu: View {
     }
 
     private func choose(_ option: SnoozeOption) {
-        intents.snooze(row, option)
+        snooze(option)
         dismiss()
     }
 

@@ -50,11 +50,9 @@ struct RowContextMenu: View {
     }
 
     private func snoozeItem(_ title: String, _ option: SnoozeOption) -> some View {
-        let end = SnoozeParser.resolve(option, now: .now, config: state.settings.workHours)
-        return Button { intents.snooze(row, option) } label: {
-            Text(end.map { "\(title)  (\(Format.weekdayTimeIfNotToday($0)))" } ?? title)
+        SnoozePresetItem(title: title, option: option, config: state.settings.workHours) {
+            intents.snooze(row, option)
         }
-        .disabled(end == nil)
     }
 
     private func copy(_ text: String) {
@@ -69,6 +67,7 @@ struct AuthoredRowContextMenu: View {
     let state: NudgeState
     let intents: NudgeIntents
     let open: () -> Void
+    let customSnooze: () -> Void
     let showDetails: () -> Void
 
     var body: some View {
@@ -80,19 +79,17 @@ struct AuthoredRowContextMenu: View {
                 if action.symbol == Glyph.merge { Text(action.label) } else { Label(action.label, systemImage: action.symbol) }
             }
         }
-        if row.pr.stage.fixStage != nil {
-            let fixes = row.pr.fixActions(in: state.settings.actions)
+        let fixes = AuthoredFixActionItems(row: row, state: state, intents: intents)
+        if !fixes.actions.isEmpty {
             Menu {
-                ForEach(fixes) { action in
-                    Button { intents.runFix(row, action.id) } label: { Label(action.name, systemImage: action.symbol) }
-                }
-                if fixes.isEmpty { Text("No Fix my PR actions yet") }
+                fixes
             } label: {
                 Label("Run Action", systemImage: "terminal")
             }
         }
         Divider()
         if row.pr.stage != .merged {
+            AuthoredSnoozeItems(row: row, state: state, intents: intents, customSnooze: customSnooze)
             Button { intents.mute(row) } label: { Label("Mute Until It Needs You", systemImage: "bell.slash") }
         }
         Divider()
@@ -108,6 +105,65 @@ struct AuthoredRowContextMenu: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+/// The same eligible single-action choices in the split and context menus.
+struct AuthoredFixActionItems: View {
+    let row: AuthoredRow
+    let state: NudgeState
+    let intents: NudgeIntents
+    var act: (() -> Void) -> Void = { $0() }
+
+    var actions: [ReviewAction] { FixActions.matching(in: state.settings.actions, stage: row.pr.stage) }
+
+    var body: some View {
+        ForEach(actions) { action in
+            Button { act { intents.runFix(row, action.id) } } label: { Label(action.name, systemImage: action.symbol) }
+        }
+    }
+}
+
+struct AuthoredSnoozeItems: View {
+    let row: AuthoredRow
+    let state: NudgeState
+    let intents: NudgeIntents
+    let customSnooze: () -> Void
+    var act: (() -> Void) -> Void = { $0() }
+
+    var body: some View {
+        Menu {
+            preset("1 Hour", .minutes(60))
+            preset("Until Tomorrow", .untilTomorrow)
+            Divider()
+            Button("For…", action: customSnooze)
+        } label: {
+            Label("Snooze", systemImage: "moon.zzz")
+        }
+        if row.snoozedUntil != nil {
+            Button { act { intents.unsnoozeAuthored(row) } } label: { Label("Unsnooze", systemImage: "sun.max") }
+        }
+    }
+
+    private func preset(_ title: String, _ option: SnoozeOption) -> some View {
+        SnoozePresetItem(title: title, option: option, config: state.settings.workHours) {
+            act { intents.snoozeAuthored(row, option) }
+        }
+    }
+}
+
+private struct SnoozePresetItem: View {
+    let title: String
+    let option: SnoozeOption
+    let config: WorkHoursConfig
+    let action: () -> Void
+
+    var body: some View {
+        let end = SnoozeParser.resolve(option, now: .now, config: config)
+        Button(action: action) {
+            Text(end.map { "\(title)  (\(Format.weekdayTimeIfNotToday($0)))" } ?? title)
+        }
+        .disabled(end == nil)
     }
 }
 

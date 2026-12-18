@@ -119,7 +119,7 @@ public struct ListSection: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable {
         /// No header: review requests, with your-move PRs under All.
         case main
-        case needsYou, waitingOnOthers
+        case needsYou, snoozed, waitingOnOthers
     }
 
     public var id: Kind { kind }
@@ -131,10 +131,10 @@ public struct ListSection: Identifiable, Hashable, Sendable {
 }
 
 extension RowArrangement {
-    /// The list under `filter`. `reviews` arrive oldest-first; `needsYou` and `waiting` are your PRs split by whose
-    /// move it is. With Track your PRs off this is exactly `arrange`'s list, whatever the filter.
+    /// The list under `filter`. With Track your PRs off this is exactly `arrange`'s list, whatever the filter.
     public static func sections(reviews: [PRRow], needsYou: [AuthoredRow], waiting: [AuthoredRow],
-                                filter: ListFilterMode, settings: NudgeSettings, viewer: String?) -> [ListSection] {
+                                snoozed: [AuthoredRow] = [], filter: ListFilterMode, settings: NudgeSettings,
+                                viewer: String?) -> [ListSection] {
         let sort = settings.sortBy
         func section(_ kind: ListSection.Kind, _ entries: [ListEntry]) -> ListSection? {
             guard !entries.isEmpty else { return nil }
@@ -154,15 +154,19 @@ extension RowArrangement {
         let mine = sorted(needsYou.sorted(by: longestInStage).map(ListEntry.authored), sort)
         let others = settings.showWaitingOnOthers
             ? sorted(waiting.sorted(by: longestInStage).map(ListEntry.authored), sort) : []
+        let first: ListSection?
         if filter == .mine {
-            return [section(.needsYou, mine), section(.waitingOnOthers, others)].compactMap { $0 }
+            first = section(.needsYou, mine)
+        } else {
+            let main: [ListEntry] = switch settings.placeAuthored {
+            case .after: reviewEntries + mine
+            case .before: mine + reviewEntries
+            case .mixed: sort == .longestWaiting ? mixedByUrgency(reviewEntries, mine) : sorted(reviewEntries + mine, sort)
+            }
+            first = section(.main, main)
         }
-        let main: [ListEntry] = switch settings.placeAuthored {
-        case .after: reviewEntries + mine
-        case .before: mine + reviewEntries
-        case .mixed: sort == .longestWaiting ? mixedByUrgency(reviewEntries, mine) : sorted(reviewEntries + mine, sort)
-        }
-        return [section(.main, main), section(.waitingOnOthers, others)].compactMap { $0 }
+        let deferred = sorted(snoozed.sorted(by: longestInStage).map(ListEntry.authored), sort)
+        return [first, section(.snoozed, deferred), section(.waitingOnOthers, others)].compactMap { $0 }
     }
 
     /// Stable: both lanes keep their own order inside an urgency level, review requests ahead of your PRs.
@@ -227,8 +231,8 @@ extension NudgeState {
     public var listSections: [ListSection] {
         let tracked = settings.trackAuthored
         return RowArrangement.sections(reviews: rows, needsYou: tracked ? authoredNeedsYou : [],
-                                       waiting: tracked ? authoredWaiting : [], filter: effectiveListFilter,
-                                       settings: settings, viewer: viewerLogin)
+                                       waiting: tracked ? authoredWaiting : [], snoozed: tracked ? authoredSnoozed : [],
+                                       filter: effectiveListFilter, settings: settings, viewer: viewerLogin)
     }
 
     public var listEntries: [ListEntry] { listSections.flatMap(\.entries) }
@@ -239,7 +243,7 @@ extension NudgeState {
     /// Your PRs the Your PRs filter lists, for its count.
     public var listedAuthoredCount: Int {
         guard settings.trackAuthored else { return 0 }
-        return authoredNeedsYou.count + (settings.showWaitingOnOthers ? authoredWaiting.count : 0)
+        return authoredRows.count - (settings.showWaitingOnOthers ? 0 : authoredWaiting.count)
     }
 
     /// The list is opening: start on Settings' List opens on, or stay where it was left.

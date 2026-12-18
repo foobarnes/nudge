@@ -69,4 +69,36 @@ import Testing
         default: break
         }
     }
+
+    @Test(arguments: [false, true]) func inlineActionFeedbackComesFromLatestEligibleReview(afterPush: Bool) throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = try Data(contentsOf: fixtureURL("authored-stages.json"))
+        let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: JSON])
+        var fields = try #require(fixture["base"])
+        let pushed = try #require(fixture["failingAfterCommentAndPush"])
+        if afterPush { fields.merge(pushed) { _, value in value } }
+        let inline = "Please keep 'quotes' and $(printf literal).\nSecond line & more."
+        fields["reviewDecision"] = "CHANGES_REQUESTED"
+        fields["latestReviews"] = ["nodes": [
+            ["author": ["login": "alice"], "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-17T13:00:00Z",
+             "bodyText": "Blocking summary\nSecond line"],
+            ["author": ["login": "carmen"], "state": "COMMENTED", "submittedAt": "2026-12-17T13:30:00Z",
+             "bodyText": " \n", "comments": ["totalCount": 1, "nodes": [["bodyText": inline]]]],
+            ["author": ["login": "octocat"], "state": "COMMENTED", "submittedAt": "2026-12-17T13:45:00Z",
+             "bodyText": "Author’s own comment"],
+        ]]
+        let node = try decoder.decode(AuthoredNode.self, from: JSONSerialization.data(withJSONObject: fields))
+        let pr = StageResolver.resolve(node, viewer: "octocat", now: iso("2026-12-17T15:00:00Z"))
+        #expect(pr.stage == (afterPush ? .failing : .changes))
+        #expect(pr.notificationReview?.author == (afterPush ? nil : "alice"))
+        #expect(pr.notificationReview?.excerpt == (afterPush ? nil : "Blocking summary"))
+        let action = ReviewAction(name: "Inspect", symbol: "link", kind: .openURL,
+                                  template: "https://example.com/?notes={feedback}")
+        guard case let .url(url) = try ActionRendering.render(action, pr: pr, allowedSchemes: []) else {
+            Issue.record("Expected a URL action")
+            return
+        }
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "notes", value: inline)])
+    }
 }

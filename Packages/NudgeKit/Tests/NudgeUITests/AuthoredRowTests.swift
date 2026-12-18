@@ -115,9 +115,32 @@ import Testing
             ReviewAction(name: "Fix any", symbol: "play", kind: .terminal, template: "c", runOn: [.startReview, .fixMyPR],
                          fixWhen: [.failing, .changes, .comments, .conflict]),
         ]
-        #expect(try #require(samples[.failing]).fixActions(in: actions).map(\.name) == ["Fix failing", "Fix any"])
-        #expect(try #require(samples[.conflict]).fixActions(in: actions).map(\.name) == ["Fix any"])
-        #expect(try #require(samples[.ready]).fixActions(in: actions).isEmpty)
+        let state = NudgeState()
+        state.settings.actions = actions
+        for (stage, expected) in [(Stage.failing, ["Fix failing", "Fix any"]), (.conflict, ["Fix any"]), (.ready, [])] {
+            let row = AuthoredRow(pr: try #require(samples[stage]))
+            let items = AuthoredFixActionItems(row: row, state: state, intents: NudgeIntents())
+            #expect(items.actions.map(\.name) == expected)
+        }
+    }
+
+    @Test func sharedSnoozeMenuUnsnoozesOnlyAnActiveSnooze() throws {
+        // Exercise the actual button action in the shared split/context menu without opening a system menu.
+        struct PressOnAppear: PrimitiveButtonStyle {
+            func makeBody(configuration: Configuration) -> some View {
+                configuration.label.onAppear { configuration.trigger() }
+            }
+        }
+        let pr = try #require(samples[.failing])
+        let snoozed = AuthoredRow(pr: pr, snoozedUntil: .distantFuture)
+        var calls: [AuthoredRow] = []
+        var intents = NudgeIntents()
+        intents.unsnoozeAuthored = { calls.append($0) }
+        for row in [AuthoredRow(pr: pr), AuthoredRow(pr: pr, isMuted: true), snoozed] {
+            let items = AuthoredSnoozeItems(row: row, state: NudgeState(), intents: intents, customSnooze: {})
+            _ = Snapshot.render(VStack { items }.buttonStyle(PressOnAppear()), width: Self.width)
+        }
+        #expect(calls == [snoozed])
     }
 
     @Test func hoverCardLines() throws {

@@ -471,7 +471,9 @@ import Testing
         changed.stage = .failing
         state.authoredRows = [AuthoredRow(pr: changed)]
         #expect(!merge.perform(rowID: pr.id, state: state, intents: intents))
-        state.authoredRows = [AuthoredRow(pr: pr, isSuppressed: true)]
+        state.authoredRows = [AuthoredRow(pr: pr, isMuted: true)]
+        #expect(!merge.perform(rowID: pr.id, state: state, intents: intents))
+        state.authoredRows = [AuthoredRow(pr: pr, snoozedUntil: .distantFuture)]
         #expect(!merge.perform(rowID: pr.id, state: state, intents: intents))
         #expect(writes == 1)
     }
