@@ -123,8 +123,9 @@ Each builder gets: its brief below, the spec, its images, the file-ownership row
 ### P3 Pills and menu bar · `feat: a pill and menu bar count for your PRs`
 - Scope: spec "The pills", "Menu bar", "Settings › General"; images 05–07, 13.
 - Done when: twin pills side by side and stacked, at top and bottom anchors; an emptied pill shrinks away;
-  hover widens then opens the list on Your PRs; violet cue on a your-move stage change; the new glyph is a template
-  image on light and dark menu bars; split count hides each half at zero.
+  hovering your pill keeps stage counts visible without opening the list; clicking the pill or any chip, or activating
+  it with VoiceOver, opens Your PRs; the timer still opens All on hover or click. Violet cue on a your-move stage
+  change; the new glyph is a template image on light and dark menu bars; split count hides each half at zero.
 
 ### P4 Notifications · `feat: notifications for your PRs`
 - Scope: spec "Notifications", "Settings › Notifications"; image 12, 15.
@@ -197,6 +198,8 @@ Run in a fresh worktree of `feat/your-prs`, after all seven phases are merged:
    sample clock, local avatar placeholders and matching animation capture points for before/after comparisons.
 4. Fixture walk-through in a dev run (`make run LABEL="your PRs RC"`, fixture mode with authored fixtures): every
    stage appears, filters switch, sections collapse, pills go twin / stacked / single / all clear, counts match.
+   Hold the pointer still over your pill for several seconds: the stage counts stay put, even with one stage and no
+   reviews. Click the farthest chip → Your PRs. Press Escape, leave and return → counts only. Move to the timer → All.
 5. Live read-only run with the owner's `gh` login: log `rateLimit.cost` for both queries over 10 syncs and report
    points per hour against the 5,000 budget.
 6. Migration: launch with a settings file saved by the current release; nothing is lost; `runOn` migrated.

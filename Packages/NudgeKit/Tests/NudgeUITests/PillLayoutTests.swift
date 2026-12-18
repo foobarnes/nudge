@@ -25,6 +25,16 @@ struct PillLayoutTests {
         #expect(hover.collapsed.width == hover.timer.width + hover.authored.width + 8)
     }
 
+    @Test func soloStageCountsKeepTheWholeHoverTarget() throws {
+        let state = NudgeState.sampleAuthored()
+        state.rows = []
+        state.authoredRows = [try #require(state.authoredNeedsYou.first)]
+        let rest = render(state)
+        let hover = render(state, hovered: true)
+        #expect(rest.authored.width > 0)
+        #expect(hover.authored.width >= rest.authored.width)
+    }
+
     @Test func onlyYourMoveCountsAndTrackOffIgnoresAuthoredState() {
         let state = NudgeState.sampleAuthored()
         state.rows = []
