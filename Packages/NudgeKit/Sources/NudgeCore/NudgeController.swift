@@ -25,7 +25,10 @@ final class NudgeController: NudgeEngine {
     private var login: String?
     private var requests = RequestState()
     private var prs: [WaitingPR] = []
+    // A partial fetch can omit a review without proving that it left. Retain metadata for explicit alert cleanup.
+    private var knownReviews: [String: WaitingPR] = [:]
     private var authored: [AuthoredPR] = []
+    private var knownAuthored: [String: AuthoredPR] = [:]
     private var authoredNotifications = AuthoredNotificationPlanner()
     private var authoredPagesSucceeded = false
     private var authoredRefreshRequiredSince: Date?
@@ -122,12 +125,14 @@ final class NudgeController: NudgeEngine {
     func updateSettings(_ change: (inout NudgeSettings) -> Void) {
         let wasTracking = state.settings.trackAuthored
         let includedDrafts = state.settings.includeDrafts
+        let previousFilters = state.settings.filters
         change(&state.settings)
         store.save(state.settings)
         if wasTracking != state.settings.trackAuthored
             || (state.settings.trackAuthored && includedDrafts != state.settings.includeDrafts) {
             if !state.settings.trackAuthored {
                 authored = []
+                knownAuthored.removeAll()
                 authoredNotifications = AuthoredNotificationPlanner(mutedStages: authoredNotifications.mutedStages,
                                                                     snoozes: authoredNotifications.snoozes)
                 authoredPagesSucceeded = false
@@ -142,7 +147,14 @@ final class NudgeController: NudgeEngine {
             if let fixtureSnapshot { applyFixture(fixtureSnapshot); return }
             if let engine { Task { await engine.trigger(.wake) } }
         }
+        updateAuthoredFilterMatches()
         tick()
+        if previousFilters != state.settings.filters, let lastSync {
+            // A local edit can identify newly filtered PRs, but does not establish which PRs left the queue.
+            let snapshot = SyncSnapshot(prs: prs, isComplete: false, fetchedAt: lastSync, authored: authored,
+                                        authoredIsComplete: false)
+            onSnapshot?(filteredSnapshot(snapshot))
+        }
     }
 
     func row(withID rowID: String) -> PRRow? {
@@ -156,8 +168,12 @@ final class NudgeController: NudgeEngine {
         case let .synced(result):
             if login != result.viewer { switchAccount(to: result.viewer) }
             prs = result.snapshot.prs
+            if result.snapshot.reviewsAreComplete { knownReviews.removeAll(keepingCapacity: true) }
+            for pr in prs { knownReviews[pr.prID] = pr }
             if state.settings.trackAuthored {
                 authored = result.snapshot.authored
+                if result.snapshot.authoredIsComplete { knownAuthored.removeAll(keepingCapacity: true) }
+                for pr in authored { knownAuthored[pr.id] = pr }
                 state.authoredIsComplete = result.snapshot.authoredIsComplete
                 state.authoredIsLoading = false
                 state.authoredCappedIDs = result.snapshot.authoredCappedIDs
@@ -169,8 +185,10 @@ final class NudgeController: NudgeEngine {
             state.status = .ok(lastSync: result.snapshot.fetchedAt)
             state.resultsCapped = result.capped
             state.notice = result.notice
+            updateAuthoredFilterMatches()
+            let snapshot = filteredSnapshot(result.snapshot)
             let banners = NotificationPlanner.ingest(result.snapshot, &requests, settings: state.settings,
-                                                     calendar: calendar)
+                                                     excluding: snapshot.filteredReviewURLs, calendar: calendar)
             saveRequests()
             post(banners)
             if state.settings.trackAuthored, authoredPagesSucceeded,
@@ -182,7 +200,7 @@ final class NudgeController: NudgeEngine {
                 if mutedStages != authoredNotifications.mutedStages { saveAuthoredSuppression() }
             }
             tick()
-            onSnapshot?(result.snapshot)
+            onSnapshot?(snapshot)
         case let .failed(error):
             authoredPagesSucceeded = false
             state.authoredIsComplete = !state.settings.trackAuthored
@@ -197,8 +215,23 @@ final class NudgeController: NudgeEngine {
         }
     }
 
+    private func updateAuthoredFilterMatches() {
+        let filters = state.settings.filters
+        let matched = Set(knownAuthored.values.lazy.filter { pr in
+            filters.contains { $0.matches(pr, viewer: self.login) }
+        }.map(\.id))
+        if state.filteredAuthoredIDs != matched { state.filteredAuthoredIDs = matched }
+        authoredNotifications.setExclusions(matched)
+    }
+
+    private func filteredSnapshot(_ snapshot: SyncSnapshot) -> SyncSnapshot {
+        snapshot.applyingListFilters(state.settings.filters, viewer: login, knownReviews: knownReviews.values)
+    }
+
     private func switchAccount(to viewer: String) {
         if let login { store.save(requests, login: login) }
+        knownReviews.removeAll()
+        knownAuthored.removeAll()
         authored = []
         let suppression = login == nil ? store.loadAuthoredSuppression(login: viewer) : .init(login: viewer)
         authoredNotifications = AuthoredNotificationPlanner(mutedStages: suppression.stages, snoozes: suppression.snoozes ?? [:])
@@ -250,8 +283,8 @@ final class NudgeController: NudgeEngine {
     /// Expires snoozes, plans red reminders, and recomputes tiers.
     func tick() {
         let before = requests
-        let planned = NotificationPlanner.tick(prs, &requests, settings: state.settings, now: now(), isStale: isStale,
-                                               calendar: calendar)
+        let planned = NotificationPlanner.tick(reviewsPassingFilters, &requests, settings: state.settings, now: now(),
+                                               isStale: isStale, calendar: calendar)
         if requests != before { saveRequests() }
         post(planned)
         let stamp = now()
@@ -286,10 +319,15 @@ final class NudgeController: NudgeEngine {
         if let login { store.save(requests, login: login) }
     }
 
+    private var reviewsPassingFilters: [WaitingPR] {
+        let filters = state.settings.filters
+        return filters.isEmpty ? prs : prs.filter { pr in !filters.contains { $0.matches(pr) } }
+    }
+
     private func rebuild() {
         let now = now(), settings = state.settings
         var visible: [PRRow] = [], snoozed: [PRRow] = []
-        for pr in prs {
+        for pr in reviewsPassingFilters {
             let level = RuleResolver.level(pr, settings)
             guard level != .hidden, !requests.hidden.contains(pr.requestKey) else { continue }
             let work = pr.waitingSince.map {
@@ -327,6 +365,7 @@ final class NudgeController: NudgeEngine {
         authored.removeAll { $0.mergedExpiry.map { $0 <= stamp } == true }
         let prs = authored.filter { settings.includeDrafts || !$0.isDraft }
         let rows = prs.compactMap { pr -> AuthoredRow? in
+            guard !state.filteredAuthoredIDs.contains(pr.id) else { return nil }
             let level = AuthoredNotificationPlanner.level(for: pr, settings: settings)
             return level == .hidden ? nil : AuthoredRow(pr: pr, level: level,
                                                         isSuppressed: authoredNotifications.isSuppressed(pr.id, at: stamp))

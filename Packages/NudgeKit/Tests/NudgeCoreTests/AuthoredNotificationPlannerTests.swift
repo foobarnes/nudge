@@ -390,6 +390,111 @@ struct AuthoredNotificationPlannerTests {
         #expect(launch().state.authoredNeedsYou.count == 1)
     }
 
+    @MainActor @Test func filtersSuppressAuthoredBannersAndCuesWithoutResettingStagesOrMutes() throws {
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        let rule = ListFilter(lane: .authored, field: .title, value: "PR 1")
+        func sync(_ stage: Stage) {
+            controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: now,
+                authored: [pr(stage)]), viewer: "octocat", orgs: [], capped: false, notice: nil)))
+        }
+
+        sync(.inReview)
+        sync(.failing)
+        #expect(posted.count == 1)
+        #expect(controller.state.newAuthoredIDs == ["pr-1"])
+        controller.updateSettings { $0.filters = [rule] }
+        #expect(controller.state.newAuthoredIDs.isEmpty)
+        #expect(controller.state.authoredRows.isEmpty)
+        controller.updateSettings { $0.filters = [] }
+        #expect(controller.state.authoredNeedsYou.count == 1)
+        #expect(posted.count == 1)
+        controller.mute(try #require(controller.state.authoredNeedsYou.first))
+
+        controller.updateSettings { $0.filters = [rule] }
+        sync(.failing)
+        controller.updateSettings { $0.filters = [] }
+        #expect(controller.state.authoredWaiting.first?.isSuppressed == true)
+        controller.updateSettings { $0.filters = [rule] }
+        sync(.changes)
+        controller.updateSettings { $0.filters = [] }
+        sync(.changes)
+        #expect(controller.state.authoredNeedsYou.first?.pr.stage == .changes)
+        #expect(controller.state.newAuthoredIDs.isEmpty)
+        #expect(posted.count == 1)
+
+        sync(.ready)
+        #expect(posted.map(\.title).last == "Ready to merge")
+        #expect(posted.count == 2)
+        #expect(controller.state.newAuthoredIDs == ["pr-1"])
+    }
+
+    @MainActor @Test func ruleEditsMatchOmittedAuthoredPRsDuringCappedAndFailedSyncs() throws {
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults }
+        func sync(_ prs: [AuthoredPR], capped: Bool = false) {
+            let snapshot = SyncSnapshot(prs: [], isComplete: true, fetchedAt: now, authored: prs,
+                authoredIsComplete: !capped, authoredCappedIDs: capped ? Set(prs.map(\.id)) : nil, authoredFetchedAt: now)
+            controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
+        }
+        let matched = ["pr-1": Stage.ready]
+        let combined = ["pr-1": Stage.ready, "pr-3": .ready]
+        let omitted = ["pr-3": Stage.ready]
+        let draft = ["pr-2": Stage.ready]
+        let rule = ListFilter(lane: .authored, field: .title, value: "PR 1")
+        sync([pr(.ready), pr(.ready, 2), pr(.ready, 3)])
+        sync([pr(.draft, 2)], capped: true)
+        let capped = try #require(AuthoredBanner.reconciliation(in: controller.state))
+        #expect(capped.shouldRemove(targets: draft))
+        #expect(!capped.shouldRemove(targets: matched))
+        controller.updateSettings { $0.filters = [rule] }
+        let filtered = try #require(AuthoredBanner.reconciliation(in: controller.state))
+        #expect(filtered.matchesFilter(targets: combined))
+        #expect(filtered.shouldRemove(targets: combined))
+        #expect(!filtered.shouldRemove(targets: omitted))
+
+        controller.apply(.failed(.offline))
+        let failed = try #require(AuthoredBanner.reconciliation(in: controller.state))
+        #expect(failed.matchesFilter(targets: matched))
+        #expect(failed.shouldRemove(targets: matched))
+        #expect(!failed.shouldRemove(targets: draft))
+        controller.updateSettings { $0.filters = [] }
+        #expect(AuthoredBanner.reconciliation(in: controller.state) == nil)
+        controller.updateSettings { $0.filters = [rule] }
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.matchesFilter(targets: matched) == true)
+        sync([pr(.draft, 2)])
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.matchesFilter(targets: matched) == false)
+    }
+
+    @Test func excludedAuthoredEpisodesDropQueuedEventsAndSkipReminderDelivery() {
+        var settings = defaults
+        settings.authoredReminder = 30 * 60
+        let afterHours = now.addingTimeInterval(2 * 3600)
+        let morning = now.addingTimeInterval(16 * 3600)
+        let due = morning.addingTimeInterval(3600)
+        var planner = AuthoredNotificationPlanner()
+        _ = planner.ingest([pr(.inReview)], at: now, settings: settings, calendar: calendar)
+        _ = planner.ingest([pr(.failing)], at: afterHours, settings: settings, calendar: calendar)
+        planner.setExclusions(["pr-1"])
+        planner.setExclusions([])
+        let revealed = planner.tick(at: morning, settings: settings, calendar: calendar)
+        #expect(revealed.banners.isEmpty)
+        #expect(revealed.cueIDs.isEmpty)
+        planner.setExclusions(["pr-1"])
+        let hidden = planner.tick(at: due, settings: settings, calendar: calendar)
+        #expect(hidden.banners.isEmpty)
+        #expect(hidden.cueIDs.isEmpty)
+        planner.setExclusions([])
+        let reminder = planner.tick(at: due, settings: settings, calendar: calendar)
+        #expect(reminder.banners.count == 1)
+        #expect(reminder.banners.first?.title.hasPrefix("Still your move") == true)
+        #expect(reminder.cueIDs == ["pr-1"])
+    }
+
     private func pr(_ stage: Stage, _ number: Int = 1, createdAt: Date? = nil,
                     approvers: [String] = ["alice"]) -> AuthoredPR {
         AuthoredPR(prID: "pr-\(number)", repo: "acme/api", title: "PR \(number)", headRef: "feature",

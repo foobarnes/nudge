@@ -74,6 +74,8 @@ public struct WaitingPR: Identifiable, Hashable, Sendable {
     public let url: URL
     public let author: String
     public let headRef: String
+    public let baseRef: String?
+    public let labels: [String]
     public let via: RequestTarget
     public let otherTeams: [RequestTarget]
     public let requestedBy: String?
@@ -85,11 +87,12 @@ public struct WaitingPR: Identifiable, Hashable, Sendable {
 
     public init(prID: String, repo: String, number: Int, title: String, url: URL, author: String, headRef: String,
                 via: RequestTarget, otherTeams: [RequestTarget] = [], requestedBy: String?, requestKey: String,
-                requestedAt: Date?, waitingSince: Date?, diff: DiffStat? = nil) {
+                requestedAt: Date?, waitingSince: Date?, diff: DiffStat? = nil,
+                baseRef: String? = nil, labels: [String] = []) {
         self.prID = prID; self.repo = repo; self.number = number; self.title = title; self.url = url
         self.author = author; self.headRef = headRef; self.via = via; self.otherTeams = otherTeams
         self.requestedBy = requestedBy; self.requestKey = requestKey; self.requestedAt = requestedAt
-        self.waitingSince = waitingSince; self.diff = diff
+        self.waitingSince = waitingSince; self.diff = diff; self.baseRef = baseRef; self.labels = labels
     }
 
     public var owner: String { String(repo.split(separator: "/").first ?? "") }
@@ -117,23 +120,27 @@ public struct SyncSnapshot: Sendable {
     /// IDs returned by a successful capped search, before retaining any merged rows from the cache.
     let authoredCappedIDs: Set<String>?
     let authoredFetchedAt: Date
+    /// Known matches can be reconciled even when the review search is incomplete.
+    public let filteredReviewURLs: Set<URL>
     public var isComplete: Bool { reviewsAreComplete && authoredIsComplete }
     public let fetchedAt: Date
 
     public init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR] = [],
-                authoredIsComplete: Bool = true) {
+                authoredIsComplete: Bool = true, filteredReviewURLs: Set<URL> = []) {
         self.init(prs: prs, isComplete: isComplete, fetchedAt: fetchedAt, authored: authored,
-                  authoredIsComplete: authoredIsComplete, authoredCappedIDs: nil, authoredFetchedAt: fetchedAt)
+                  authoredIsComplete: authoredIsComplete, authoredCappedIDs: nil, authoredFetchedAt: fetchedAt,
+                  filteredReviewURLs: filteredReviewURLs)
     }
 
     init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR], authoredIsComplete: Bool,
-         authoredCappedIDs: Set<String>?, authoredFetchedAt: Date) {
+         authoredCappedIDs: Set<String>?, authoredFetchedAt: Date, filteredReviewURLs: Set<URL> = []) {
         self.prs = prs
         self.authored = authored
         self.reviewsAreComplete = isComplete
         self.authoredIsComplete = authoredIsComplete
         self.authoredCappedIDs = authoredCappedIDs
         self.authoredFetchedAt = authoredFetchedAt
+        self.filteredReviewURLs = filteredReviewURLs
         self.fetchedAt = fetchedAt
     }
 }
@@ -470,6 +477,7 @@ public final class NudgeState {
     public internal(set) var hasHiddenAuthoredRows = false
     // Successful capped pages can validate observed PRs, but say nothing about unobserved PRs.
     var authoredCappedIDs: Set<String>?
+    var filteredAuthoredIDs: Set<String> = []
     public var newAuthoredIDs: Set<String> = []
     /// Incremented once per authored plan with a visual cue, even if the same PR changes twice.
     public var newAuthoredPulse = 0

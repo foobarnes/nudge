@@ -51,6 +51,7 @@ enum Scene: String, CaseIterable, Identifiable {
     // Your PRs · Phase 3 (pills). Replay drives local state only, including a second cue for the same unread PR.
     case pillTwin, pillStacked, pillStackedBottom, pillYoursOnly, pillYoursReady, pillYoursNew, pillYoursHover,
          pillTwinOffHours, pillYoursAllClear, pillYoursReplay, settingsGeneralYourPRs
+    case settingsListFilters
 
     var id: String { rawValue }
 
@@ -58,7 +59,7 @@ enum Scene: String, CaseIterable, Identifiable {
         switch self {
         case .rowAuthoredRest, .rowAuthoredHovered, .rowAuthoredDetail, .rowAuthoredActions, .stageLanguage,
              .hoverCardAuthored, .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
-             .settingsListYourPRs: true
+             .settingsListYourPRs, .settingsListFilters: true
         default: false
         }
     }
@@ -92,7 +93,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody: CGSize(width: 460, height: 490)
         case .dropdownAll, .dropdownYourPRs: CGSize(width: 460, height: 800)
         case .pillExpandedAll, .pillExpandedYourPRs: CGSize(width: 520, height: 540)
-        case .settingsListYourPRs: CGSize(width: 984, height: 1500)
+        case .settingsListYourPRs, .settingsListFilters: CGSize(width: 984, height: 2030)
         case .pillExpanded, .pillExpandedBottom, .pillExpandedSnoozed, .pillExpandedNotice,
              .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck: CGSize(width: 520, height: 540)
@@ -462,6 +463,13 @@ struct GalleryView: View {
             s = .sampleAuthored(filter: scene == .pillExpandedAll ? .all : .mine)
             s.settings.listOpensOn = scene == .pillExpandedAll ? .all : .mine   // applied as the card opens
             s.pillExpanded = true
+        case .settingsListFilters:
+            s = .sampleAuthored()
+            s.settings.filters = [
+                ListFilter(lane: .review, field: .author, value: "dependabot"),
+                ListFilter(lane: .authored, field: .label, value: "wip"),
+                ListFilter(lane: .both, field: .repo, value: "acme/sandbox-*"),
+            ]
         case _ where scene.isAuthoredList: s = .sampleAuthored()
         case .pillTwin, .pillStacked, .pillStackedBottom, .pillYoursOnly, .pillYoursReady, .pillYoursNew,
              .pillYoursHover, .pillTwinOffHours, .pillYoursAllClear, .pillYoursReplay, .settingsGeneralYourPRs:

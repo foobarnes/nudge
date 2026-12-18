@@ -9,6 +9,8 @@ enum FixtureLoader {
         let title: String
         let author: String
         var headRef: String?
+        var baseRef: String?
+        var labels: [String]?
         /// "direct" or "org/slug".
         var via: String?
         var otherTeams: [String]?
@@ -101,7 +103,8 @@ enum FixtureLoader {
             headRef: e.headRef ?? "main", via: via, otherTeams: (e.otherTeams ?? []).map(target),
             requestedBy: e.requestedBy, requestKey: since == nil ? "\(id)#\(e.via ?? "direct")#unknown" : "RRE_\(id)",
             requestedAt: since, waitingSince: since,
-            diff: e.files.map { DiffStat(additions: e.additions ?? 0, deletions: e.deletions ?? 0, files: $0) })
+            diff: e.files.map { DiffStat(additions: e.additions ?? 0, deletions: e.deletions ?? 0, files: $0) },
+            baseRef: e.baseRef, labels: e.labels ?? [])
     }
 
     private static func target(_ text: String?) -> RequestTarget {

@@ -17,6 +17,7 @@ struct AuthoredNotificationPlanner {
     private var entries: [String: Entry] = [:]
     // Keep stage history across capped omissions. Only rows in the latest successful snapshot can deliver updates.
     private var snapshotIDs: Set<String> = []
+    private var excludedIDs: Set<String> = []
     private var seeded = false
     private(set) var mutedStages: [String: Stage]
     private(set) var snoozes: [String: Date]
@@ -53,6 +54,7 @@ struct AuthoredNotificationPlanner {
                     entry.pending = nil
                 }
             }
+            if excludedIDs.contains(pr.id) { entry.pending = nil }
             next[pr.id] = entry
         }
         entries = next
@@ -62,6 +64,11 @@ struct AuthoredNotificationPlanner {
         }
         seeded = true
         return tick(at: now, settings: settings, calendar: calendar)
+    }
+
+    mutating func setExclusions(_ ids: Set<String>) {
+        excludedIDs = ids
+        for id in ids { entries[id]?.pending = nil }
     }
 
     mutating func mute(_ pr: AuthoredPR) {
@@ -91,7 +98,7 @@ struct AuthoredNotificationPlanner {
             || WorkTime.isWorking(at: now, config: settings.workHours, calendar: calendar)
         var plan = Plan()
         var updates: [Update] = []
-        for id in snapshotIDs {
+        for id in snapshotIDs where !excludedIDs.contains(id) {
             guard var entry = entries[id] else { continue }
             defer { entries[id] = entry }
             let pr = entry.pr
@@ -238,9 +245,16 @@ public enum AuthoredBanner {
     public struct Reconciliation: Equatable {
         let stages: [String: Stage]
         var observedIDs: Set<String>?
+        var filteredIDs: Set<String> = []
+
+        public var hasFilterMatches: Bool { !filteredIDs.isEmpty }
+
+        public func matchesFilter(targets: [String: Stage]) -> Bool {
+            targets.keys.contains(where: filteredIDs.contains)
+        }
 
         public func shouldRemove(targets: [String: Stage]) -> Bool {
-            targets.isEmpty || targets.contains { id, stage in
+            matchesFilter(targets: targets) || (targets.isEmpty && observedIDs?.isEmpty != true) || targets.contains { id, stage in
                 (observedIDs?.contains(id) ?? true) && stages[id] != stage
             }
         }
@@ -249,10 +263,13 @@ public enum AuthoredBanner {
     @MainActor public static func reconciliation(in state: NudgeState) -> Reconciliation? {
         guard state.settings.trackAuthored else { return Reconciliation(stages: [:]) }
         let observedIDs = state.authoredIsComplete ? nil : state.authoredCappedIDs
-        guard state.viewerLogin != nil, state.authoredIsComplete || observedIDs != nil else { return nil }
+        guard state.viewerLogin != nil else { return nil }
+        let filteredIDs = state.filteredAuthoredIDs
+        guard state.authoredIsComplete || observedIDs != nil || !filteredIDs.isEmpty else { return nil }
         let stages = Dictionary(state.authoredRows.filter(eligible).map { ($0.id, $0.pr.stage) },
                                 uniquingKeysWith: { first, _ in first })
-        return Reconciliation(stages: stages, observedIDs: observedIDs)
+        return Reconciliation(stages: stages, observedIDs: state.authoredIsComplete ? nil : (observedIDs ?? []),
+                              filteredIDs: filteredIDs)
     }
 
     private static func eligible(_ row: AuthoredRow) -> Bool { row.level == .notify && !row.isSuppressed }
