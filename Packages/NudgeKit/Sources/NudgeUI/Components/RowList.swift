@@ -200,6 +200,7 @@ extension ListSection.Kind {
         switch self {
         case .main: ""
         case .needsYou: "Needs you"
+        case .snoozed: "Your snoozed PRs"
         case .waitingOnOthers: "Waiting on others"
         }
     }

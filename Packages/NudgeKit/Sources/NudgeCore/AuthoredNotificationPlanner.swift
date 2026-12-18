@@ -81,12 +81,16 @@ struct AuthoredNotificationPlanner {
         snoozes[pr.id] = until
     }
 
+    mutating func unsnooze(_ id: String) {
+        snoozes[id] = nil
+    }
+
     mutating func expireSnoozes(at now: Date) {
         snoozes = snoozes.filter { $0.value > now }
     }
 
-    func isSuppressed(_ id: String, at now: Date) -> Bool {
-        mutedStages[id] != nil || snoozes[id].map { $0 > now } == true
+    func snoozedUntil(_ id: String, at now: Date) -> Date? {
+        snoozes[id].flatMap { $0 > now ? $0 : nil }
     }
 
     static func level(for pr: AuthoredPR, settings: NudgeSettings) -> NotifyLevel {
@@ -105,7 +109,7 @@ struct AuthoredNotificationPlanner {
             guard pr.mergedExpiry.map({ $0 > now }) ?? true else { continue }
             let level = Self.level(for: pr, settings: settings)
             guard settings.trackAuthored, settings.includeDrafts || !pr.isDraft, level != .hidden,
-                  !isSuppressed(id, at: now) else {
+                  mutedStages[id] == nil, snoozedUntil(id, at: now) == nil else {
                 entry.pending = nil
                 continue
             }

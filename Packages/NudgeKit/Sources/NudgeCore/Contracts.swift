@@ -392,13 +392,16 @@ public struct AuthoredRow: Identifiable, Hashable, Sendable {
     public let pr: AuthoredPR
     public let level: NotifyLevel
 
-    public let isSuppressed: Bool
+    public let isMuted: Bool
+    public let snoozedUntil: Date?
+    public var isSuppressed: Bool { isMuted || snoozedUntil != nil }
     public var needsYou: Bool { pr.stage.isYourMove && !isSuppressed }
 
-    public init(pr: AuthoredPR, level: NotifyLevel = .notify, isSuppressed: Bool = false) {
+    public init(pr: AuthoredPR, level: NotifyLevel = .notify, isMuted: Bool = false, snoozedUntil: Date? = nil) {
         self.pr = pr
         self.level = level
-        self.isSuppressed = isSuppressed
+        self.isMuted = isMuted
+        self.snoozedUntil = snoozedUntil
     }
 }
 
@@ -509,7 +512,8 @@ public final class NudgeState {
     public init() {}
 
     public var authoredNeedsYou: [AuthoredRow] { authoredRows.filter(\.needsYou) }
-    public var authoredWaiting: [AuthoredRow] { authoredRows.filter { !$0.needsYou } }
+    public var authoredSnoozed: [AuthoredRow] { authoredRows.filter { $0.snoozedUntil != nil } }
+    public var authoredWaiting: [AuthoredRow] { authoredRows.filter { !$0.needsYou && $0.snoozedUntil == nil } }
     public var oldest: PRRow? { rows.first }
     /// `rows` in the list's order, under Settings' Sort by and Group by.
     public var groups: [RowGroup] { RowArrangement.arrange(rows, sort: settings.sortBy, group: settings.groupBy) }
@@ -549,6 +553,7 @@ public struct NudgeIntents {
     public var skipUpdate: @MainActor () -> Void = {}
     public var mute: @MainActor (AuthoredRow) -> Void = { _ in }
     public var snoozeAuthored: @MainActor (AuthoredRow, SnoozeOption) -> Void = { _, _ in }
+    public var unsnoozeAuthored: @MainActor (AuthoredRow) -> Void = { _ in }
     public var runFix: @MainActor (AuthoredRow, ReviewAction.ID?) -> Void = { _, _ in }
     public var merge: @MainActor (AuthoredRow, String?) -> Void = { _, _ in }
     public var mergeFromBanner: @MainActor (AuthoredRow, AuthoredBanner.Merge) -> Void = { _, _ in }
@@ -662,6 +667,7 @@ public protocol NudgeEngine: AnyObject {
     func unsnooze(_ row: PRRow)
     func mute(_ row: AuthoredRow)
     func snoozeAuthored(_ row: AuthoredRow, _ option: SnoozeOption)
+    func unsnoozeAuthored(_ row: AuthoredRow)
     func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?, banner: AuthoredBanner.Merge?,
                        confirm: (AuthoredWriteConfirmation) async -> [WriteReviewer]?) async -> SyncProblem?
     func hide(_ row: PRRow)

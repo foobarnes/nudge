@@ -256,6 +256,9 @@ struct AuthoredRowView: View {
                 if let action = pr.primaryAction, action != .open {
                     Button(action.label) { perform(action) }
                 }
+                if row.snoozedUntil != nil {
+                    Button("Unsnooze") { intents.unsnoozeAuthored(row) }
+                }
                 Button("Mute until it needs you") { intents.mute(row) }
             }
     }
@@ -290,6 +293,12 @@ struct AuthoredRowView: View {
                 Group {
                     if revealed {
                         actions
+                    } else if let until = row.snoozedUntil {
+                        Label("back at \(Format.weekdayTimeIfNotToday(until))", systemImage: "moon.fill")
+                            .labelStyle(MiniLabelStyle())
+                            .font(Tokens.Typo.rowSubtitle)
+                            .foregroundStyle(Tokens.Palette.secondary)
+                            .fixedSize()
                     } else {
                         detail
                     }
@@ -367,7 +376,9 @@ struct AuthoredRowView: View {
                                        customSnooze: { showSnooze = true }, act: act)
                 }
             }
-            if pr.stage != .merged {
+            if row.snoozedUntil != nil {
+                IconButton(symbol: "sun.max", label: "Unsnooze") { act { intents.unsnoozeAuthored(row) } }
+            } else if pr.stage != .merged {
                 IconButton(symbol: "bell.slash", label: "Mute until it needs you") { act { intents.mute(row) } }
             }
             // The violet button already opens it when there is nothing else to do.

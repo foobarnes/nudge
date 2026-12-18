@@ -144,7 +144,7 @@ struct AuthoredNotificationPlannerTests {
 
     @MainActor @Test func authoredBannerActionsUseOnlyMatchingCurrentRows() {
         let row = AuthoredRow(pr: pr(.ready))
-        let suppressed = AuthoredRow(pr: pr(.ready), isSuppressed: true)
+        let suppressed = AuthoredRow(pr: pr(.ready), isMuted: true)
         let stale = AuthoredRow(pr: pr(.inReview))
         var log: [String] = []
         var intents = NudgeIntents(startReview: { _, _ in Issue.record("Routed into the review lane") })
@@ -364,6 +364,73 @@ struct AuthoredNotificationPlannerTests {
         #expect(posted.isEmpty)
         sync(.ready)
         #expect(posted.map(\.title) == ["Ready to merge"])
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func snoozedAuthoredRowStaysReachableUntilExpiry(showWaiting: Bool) throws {
+        let store = Store(defaults: freshDefaults())
+        let clock = TestClock(now)
+        let state = NudgeState()
+        let controller = NudgeController(state: state, store: store, source: .fixture(fixtureURL("zero-prs.json")),
+                                         now: { clock.now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults; $0.showWaitingOnOthers = showWaiting }
+        let snapshot = SyncSnapshot(prs: [], isComplete: true, fetchedAt: now, authored: [pr(.failing), pr(.inReview, 2)])
+        controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
+        let row = try #require(state.authoredNeedsYou.first)
+        controller.snoozeAuthored(row, .minutes(60))
+        #expect(state.waitingOnYouCount == 0)
+        for filter in [ListFilterMode.all, .mine] {
+            state.listFilter = filter
+            #expect(state.listSections.map(\.kind) == (showWaiting ? [.snoozed, .waitingOnOthers] : [.snoozed]))
+            #expect(state.listEntries.map(\.prID) == (showWaiting ? [row.id, "pr-2"] : [row.id]))
+            #expect(state.listedAuthoredCount == state.listEntries.count)
+        }
+        state.listFilter = .review
+        #expect(state.listEntries.isEmpty)
+        state.listFilter = .mine
+        controller.updateSettings { $0.filters = [ListFilter(lane: .authored, field: .title, value: "PR 1")] }
+        #expect(!state.listEntries.contains { $0.prID == row.id })
+        controller.updateSettings { $0.filters = [] }
+        #expect(state.listEntries.first?.prID == row.id)
+        clock.advance(3600)
+        controller.tick()
+        #expect(state.authoredNeedsYou.map(\.id) == [row.id])
+        #expect(state.newAuthoredIDs.isEmpty)
+        #expect(store.loadAuthoredSuppression(login: "octocat").snoozes?[row.id] == nil)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func unsnoozeClearsOnlyTheCurrentDeadlineAndKeepsMute(muted: Bool) throws {
+        let store = Store(defaults: freshDefaults())
+        let state = NudgeState()
+        let controller = NudgeController(state: state, store: store, source: .fixture(fixtureURL("zero-prs.json")),
+                                         now: { now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults; $0.showWaitingOnOthers = false }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ stage: Stage) {
+            let snapshot = SyncSnapshot(prs: [], isComplete: true, fetchedAt: now, authored: [pr(stage)])
+            controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
+        }
+        sync(.failing)
+        let row = try #require(state.authoredNeedsYou.first)
+        controller.snoozeAuthored(row, .minutes(60))
+        let original = try #require(state.authoredSnoozed.first)
+        controller.snoozeAuthored(original, .minutes(30))
+        controller.unsnoozeAuthored(original)
+        sync(.ready)
+        let current = try #require(state.listEntries.first?.authored)
+        #expect(current.snoozedUntil == now.addingTimeInterval(1800))
+        #expect(current.isSuppressed && !current.isMuted)
+        if muted { controller.mute(current) }
+        controller.unsnoozeAuthored(current)
+        sync(.ready)
+        #expect(state.authoredSnoozed.isEmpty)
+        #expect(state.authoredRows.first?.isMuted == muted)
+        #expect(state.waitingOnYouCount == (muted ? 0 : 1))
+        #expect(state.listEntries.count == (muted ? 0 : 1))
+        #expect(store.loadAuthoredSuppression(login: "octocat").snoozes?[row.id] == nil)
+        #expect(state.newAuthoredIDs.isEmpty && posted.isEmpty)
     }
 
     @MainActor @Test func snoozeSurvivesRelaunchAndExpiresAtItsOriginalDeadline() throws {

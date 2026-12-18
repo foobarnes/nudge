@@ -125,6 +125,14 @@ final class NudgeController: NudgeEngine {
         rebuildAuthored(at: stamp)
     }
 
+    func unsnoozeAuthored(_ row: AuthoredRow) {
+        guard let until = row.snoozedUntil,
+              state.authoredRows.contains(where: { $0.id == row.id && $0.snoozedUntil == until }) else { return }
+        authoredNotifications.unsnooze(row.id)
+        saveAuthoredSuppression()
+        rebuildAuthored(at: now())
+    }
+
     func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?, banner: AuthoredBanner.Merge? = nil,
                        confirm: (AuthoredWriteConfirmation) async -> [WriteReviewer]?) async -> SyncProblem? {
         guard !writeInProgress else { return nil }
@@ -501,8 +509,9 @@ final class NudgeController: NudgeEngine {
         let rows = prs.compactMap { pr -> AuthoredRow? in
             guard !state.filteredAuthoredIDs.contains(pr.id) else { return nil }
             let level = AuthoredNotificationPlanner.level(for: pr, settings: settings)
-            return level == .hidden ? nil : AuthoredRow(pr: pr, level: level,
-                                                        isSuppressed: authoredNotifications.isSuppressed(pr.id, at: stamp))
+            guard level != .hidden else { return nil }
+            return AuthoredRow(pr: pr, level: level, isMuted: authoredNotifications.mutedStages[pr.id] != nil,
+                               snoozedUntil: authoredNotifications.snoozedUntil(pr.id, at: stamp))
         }
         let hasHidden = rows.count { $0.pr.stage != .merged } < prs.count { $0.stage != .merged }
         if hasHidden != state.hasHiddenAuthoredRows { state.hasHiddenAuthoredRows = hasHidden }

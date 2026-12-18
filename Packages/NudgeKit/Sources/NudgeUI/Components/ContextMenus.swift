@@ -140,6 +140,9 @@ struct AuthoredSnoozeItems: View {
         } label: {
             Label("Snooze", systemImage: "moon.zzz")
         }
+        if row.snoozedUntil != nil {
+            Button { act { intents.unsnoozeAuthored(row) } } label: { Label("Unsnooze", systemImage: "sun.max") }
+        }
     }
 
     private func preset(_ title: String, _ option: SnoozeOption) -> some View {

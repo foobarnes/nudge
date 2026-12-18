@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intents.dismissPill = { [weak self] in self?.pill.dismiss() }
         intents.mute = { engine.mute($0) }
         intents.snoozeAuthored = { engine.snoozeAuthored($0, $1) }
+        intents.unsnoozeAuthored = { engine.unsnoozeAuthored($0) }
         func write(_ action: AuthoredWriteAction, _ row: AuthoredRow, _ method: MergeMethod?, banner: AuthoredBanner.Merge? = nil) {
             Task { @MainActor in
                 let presenter = AuthoredWritePresenter()

@@ -124,6 +124,25 @@ import Testing
         }
     }
 
+    @Test func sharedSnoozeMenuUnsnoozesOnlyAnActiveSnooze() throws {
+        // Exercise the actual button action in the shared split/context menu without opening a system menu.
+        struct PressOnAppear: PrimitiveButtonStyle {
+            func makeBody(configuration: Configuration) -> some View {
+                configuration.label.onAppear { configuration.trigger() }
+            }
+        }
+        let pr = try #require(samples[.failing])
+        let snoozed = AuthoredRow(pr: pr, snoozedUntil: .distantFuture)
+        var calls: [AuthoredRow] = []
+        var intents = NudgeIntents()
+        intents.unsnoozeAuthored = { calls.append($0) }
+        for row in [AuthoredRow(pr: pr), AuthoredRow(pr: pr, isMuted: true), snoozed] {
+            let items = AuthoredSnoozeItems(row: row, state: NudgeState(), intents: intents, customSnooze: {})
+            _ = Snapshot.render(VStack { items }.buttonStyle(PressOnAppear()), width: Self.width)
+        }
+        #expect(calls == [snoozed])
+    }
+
     @Test func hoverCardLines() throws {
         let failing = try #require(samples[.failing])
         #expect(failing.checksLine == "2 of 14 checks failed: lint, test (windows-latest)")
