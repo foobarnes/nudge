@@ -63,6 +63,8 @@ final class PillController: NSObject, NSWindowDelegate {
     private var exitTask: Task<Void, Never>?
     private var entryTask: Task<Void, Never>?
     private var authoredHoverBegan: ContinuousClock.Instant?
+    private var hoverHandoff: NSRect?
+    private var hoverHandoffTask: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var settleDeadline: ContinuousClock.Instant?
@@ -164,6 +166,7 @@ final class PillController: NSObject, NSWindowDelegate {
                     self.settleTask?.cancel()
                     self.entryTask?.cancel()
                     self.resetAuthoredHover()
+                    self.endHoverHandoff()
                     self.exitTask?.cancel()
                     self.panel.setFrameOrigin(NSPoint(x: drag.origin.x + mouse.x - drag.start.x,
                                                       y: drag.origin.y + mouse.y - drag.start.y))
@@ -298,14 +301,18 @@ final class PillController: NSObject, NSWindowDelegate {
     /// Over the pill or one of its child windows (a row's hover card).
     private var mouseInside: Bool {
         let p = NSEvent.mouseLocation
-        return panel.frame.contains(p) || (panel.childWindows ?? []).contains { $0.isVisible && $0.frame.contains(p) }
+        return panel.frame.contains(p) || hoverHandoff?.contains(p) == true
+            || (panel.childWindows ?? []).contains { $0.isVisible && $0.frame.contains(p) }
     }
 
     private func mouseEntered() {
         exitTask?.cancel()
         guard drag?.moving != true, glideLink == nil else { return }
         guard panel.isVisible, !hoverSuppressed else { return }
-        if cardOpen, mouseInside { accessibilityHold = false }
+        if cardOpen, panel.frame.contains(NSEvent.mouseLocation) {
+            accessibilityHold = false
+            endHoverHandoff()
+        }
         if !state.pillExpanded, sizes.authored != .zero {
             if timerContains(NSEvent.mouseLocation) { setExpanded(true); return }
             trackAuthoredHover()
@@ -341,7 +348,7 @@ final class PillController: NSObject, NSWindowDelegate {
                         self.wake()
                     }
                     if let start = self.authoredHoverBegan, now - start >= .milliseconds(650) {
-                        self.setExpanded(true, fromAuthored: true)
+                        self.setExpanded(true, fromAuthored: true, hoverRegion: self.authoredCapsuleFrame)
                         return
                     }
                 } else {
@@ -358,10 +365,41 @@ final class PillController: NSObject, NSWindowDelegate {
         chrome.authoredHovered = false
     }
 
-    private func authoredContains(_ point: NSPoint) -> Bool {
-        guard state.settings.trackAuthored, !state.authoredNeedsYou.isEmpty else { return false }
+    private var authoredCapsuleFrame: NSRect? {
+        guard state.settings.trackAuthored, !state.authoredNeedsYou.isEmpty else { return nil }
         return contentFrame(for: sizes.authored)
-            .offsetBy(dx: sizes.authoredOffset.width, dy: -sizes.authoredOffset.height).contains(point)
+            .offsetBy(dx: sizes.authoredOffset.width, dy: -sizes.authoredOffset.height)
+    }
+
+    private func authoredContains(_ point: NSPoint) -> Bool {
+        authoredCapsuleFrame?.contains(point) == true
+    }
+
+    /// A widened capsule can reach farther than the list. Keep its old hit region until the pointer enters
+    /// the card or leaves the capsule. Poll only during this handoff: AppKit cannot report another exit
+    /// for movement already outside the resized window. The card itself stays pinned to its corner.
+    private func continueHover(from region: NSRect) {
+        let point = NSEvent.mouseLocation
+        guard !panel.frame.contains(point), region.contains(point) else { return }
+        hoverHandoff = region
+        hoverHandoffTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let point = NSEvent.mouseLocation
+                if !self.cardOpen || self.panel.frame.contains(point) || !region.contains(point) {
+                    self.endHoverHandoff()
+                    self.collapseIfOutside()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        }
+    }
+
+    private func endHoverHandoff() {
+        hoverHandoff = nil
+        hoverHandoffTask?.cancel()
+        hoverHandoffTask = nil
     }
 
     private func timerContains(_ point: NSPoint) -> Bool {
@@ -424,20 +462,21 @@ final class PillController: NSObject, NSWindowDelegate {
         setExpanded(true, fromAuthored: true)
     }
 
-    private func setExpanded(_ expanded: Bool, fromAuthored: Bool = false) {
+    private func setExpanded(_ expanded: Bool, fromAuthored: Bool = false, hoverRegion: NSRect? = nil) {
         entryTask?.cancel()
         resetAuthoredHover()
         if expanded {
             dimTask?.cancel()
             state.pillDimmed = false
             if !state.pillExpanded {
-                if fromAuthored, state.settings.trackAuthored { state.listFilter = .mine }
+                if state.settings.trackAuthored { state.listFilter = fromAuthored ? .mine : .all }
                 else { state.listOpened() }
             }
             state.acknowledgeVisibleReviewRows()
             if state.settings.trackAuthored, state.effectiveListFilter != .review { state.newAuthoredIDs = [] }
         } else {
             accessibilityHold = false
+            endHoverHandoff()
             resignKey()
             scheduleDim()
         }
@@ -449,6 +488,7 @@ final class PillController: NSObject, NSWindowDelegate {
             // window and the capsule's corner stays put. `PillView` animates the shape and content itself.
             panel.setFrame(windowFrame(for: sizes.expanded), display: false)
             state.pillExpanded = true
+            if let hoverRegion { continueHover(from: hoverRegion) }
         } else {
             state.pillExpanded = false
             // Shrink only once the collapse morph has landed back on the capsule.
