@@ -1,0 +1,485 @@
+{
+  "base": {
+    "id": "PR_512",
+    "number": 512,
+    "title": "Handle CRLF line endings in the tokenizer",
+    "url": "https://github.com/tinyparse/tinyparse/pull/512",
+    "isDraft": false,
+    "createdAt": "2026-12-12T15:00:00Z",
+    "headRefName": "octocat/crlf-tokens",
+    "baseRefName": "main",
+    "repository": {
+      "nameWithOwner": "tinyparse/tinyparse",
+      "autoMergeAllowed": true,
+      "viewerDefaultMergeMethod": "SQUASH"
+    },
+    "mergeable": "MERGEABLE",
+    "mergeStateStatus": "CLEAN",
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:00:00Z"
+          }
+        }
+      ]
+    }
+  },
+  "draft": {
+    "isDraft": true,
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:00:00Z",
+            "statusCheckRollup": {
+              "state": "FAILURE",
+              "contexts": {
+                "totalCount": 14,
+                "nodes": [
+                  {
+                    "__typename": "CheckRun",
+                    "name": "lint",
+                    "status": "COMPLETED",
+                    "conclusion": "FAILURE",
+                    "completedAt": "2026-12-17T14:20:00Z"
+                  },
+                  {
+                    "__typename": "StatusContext",
+                    "context": "test (windows-latest)",
+                    "state": "ERROR",
+                    "createdAt": "2026-12-17T14:18:00Z"
+                  },
+                  {
+                    "__typename": "CheckRun",
+                    "name": "skipped",
+                    "status": "COMPLETED",
+                    "conclusion": "SKIPPED"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "alice"
+          },
+          "state": "CHANGES_REQUESTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "Backoff should cap at 30s; see inline.\nMore",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "mergeable": "CONFLICTING",
+    "mergeStateStatus": "DIRTY"
+  },
+  "failing": {
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:00:00Z",
+            "statusCheckRollup": {
+              "state": "FAILURE",
+              "contexts": {
+                "totalCount": 14,
+                "nodes": [
+                  {
+                    "__typename": "CheckRun",
+                    "name": "lint",
+                    "status": "COMPLETED",
+                    "conclusion": "FAILURE",
+                    "completedAt": "2026-12-17T14:20:00Z"
+                  },
+                  {
+                    "__typename": "StatusContext",
+                    "context": "test (windows-latest)",
+                    "state": "ERROR",
+                    "createdAt": "2026-12-17T14:18:00Z"
+                  },
+                  {
+                    "__typename": "CheckRun",
+                    "name": "skipped",
+                    "status": "COMPLETED",
+                    "conclusion": "SKIPPED"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "alice"
+          },
+          "state": "CHANGES_REQUESTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "Backoff should cap at 30s; see inline.\nMore",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "mergeable": "CONFLICTING",
+    "mergeStateStatus": "DIRTY"
+  },
+  "changes": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "alice"
+          },
+          "state": "CHANGES_REQUESTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "Backoff should cap at 30s; see inline.\nMore",
+          "comments": {
+            "totalCount": 0
+          }
+        },
+        {
+          "author": {
+            "login": "carmen"
+          },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 3
+          }
+        }
+      ]
+    },
+    "mergeable": "CONFLICTING",
+    "mergeStateStatus": "DIRTY"
+  },
+  "inlineOnlyComments": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": { "login": "carmen" },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:25:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 3,
+            "nodes": [{ "bodyText": "Use <escaped> text here.\nThe next line stays out of the banner." }]
+          }
+        }
+      ]
+    }
+  },
+  "comments": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "OCTOCAT"
+          },
+          "state": "CHANGES_REQUESTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 0
+          }
+        },
+        {
+          "author": {
+            "login": "review-helper[bot]"
+          },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "Please add a test.\nThanks.",
+          "comments": {
+            "totalCount": 3
+          }
+        }
+      ]
+    },
+    "mergeable": "CONFLICTING",
+    "mergeStateStatus": "DIRTY"
+  },
+  "failingAfterCommentAndPush": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": { "login": "review-helper[bot]" },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "Please add a test.\nThanks.",
+          "comments": { "totalCount": 3 }
+        }
+      ]
+    },
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:20:00Z",
+            "statusCheckRollup": {
+              "state": "FAILURE",
+              "contexts": {
+                "totalCount": 1,
+                "nodes": [{ "__typename": "CheckRun", "name": "lint", "conclusion": "FAILURE" }]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "conflict": {
+    "mergeable": "CONFLICTING",
+    "mergeStateStatus": "DIRTY"
+  },
+  "noReviewer": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "octocat"
+          },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 4
+          }
+        }
+      ]
+    }
+  },
+  "ready": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "bo"
+          },
+          "state": "APPROVED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "mergeStateStatus": "HAS_HOOKS"
+  },
+  "runningApproved": {
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:00:00Z",
+            "statusCheckRollup": {
+              "state": "EXPECTED",
+              "contexts": {
+                "totalCount": 14,
+                "nodes": []
+              }
+            }
+          }
+        }
+      ]
+    },
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "bo"
+          },
+          "state": "APPROVED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "reviewDecision": "APPROVED",
+    "reviewRequests": {
+      "nodes": [
+        {
+          "requestedReviewer": {
+            "__typename": "Team",
+            "slug": "backend",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "partial": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "bo"
+          },
+          "state": "APPROVED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "reviewRequests": {
+      "nodes": [
+        {
+          "requestedReviewer": {
+            "__typename": "Team",
+            "slug": "backend",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        }
+      ]
+    },
+    "reviewDecision": "REVIEW_REQUIRED"
+  },
+  "inReview": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "alice"
+          },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T13:59:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 4
+          }
+        },
+        {
+          "author": {
+            "login": "carmen"
+          },
+          "state": "DISMISSED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "reviewRequests": {
+      "nodes": [
+        {
+          "requestedReviewer": {
+            "__typename": "Team",
+            "slug": "backend",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        }
+      ]
+    },
+    "reviewDecision": "REVIEW_REQUIRED"
+  },
+  "running": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "carmen"
+          },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T13:59:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 4
+          }
+        }
+      ]
+    },
+    "commits": {
+      "nodes": [
+        {
+          "commit": {
+            "committedDate": "2026-12-17T14:00:00Z",
+            "statusCheckRollup": {
+              "state": "PENDING",
+              "contexts": {
+                "totalCount": 14,
+                "nodes": []
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "blocked": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "bo"
+          },
+          "state": "APPROVED",
+          "submittedAt": "2026-12-17T14:15:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    },
+    "mergeable": "UNKNOWN"
+  },
+  "merged": {
+    "state": "MERGED",
+    "mergedAt": "2026-12-17T14:59:58Z"
+  },
+  "verdictAfterComment": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": {
+            "login": "carmen"
+          },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:14:00Z",
+          "bodyText": "Could you add a test?",
+          "comments": {
+            "totalCount": 2
+          }
+        },
+        {
+          "author": {
+            "login": "carmen"
+          },
+          "state": "APPROVED",
+          "submittedAt": "2026-12-17T14:19:00Z",
+          "comments": {
+            "totalCount": 0
+          }
+        }
+      ]
+    }
+  }
+}

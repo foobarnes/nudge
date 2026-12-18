@@ -10,6 +10,13 @@ struct GeneralSettingsView: View {
 
     private var settings: NudgeSettings { state.settings }
 
+    private var displayHint: String {
+        if settings.trackAuthored, settings.displayMode == .auto {
+            return "The floating pill appears only while a review or one of your PRs needs you."
+        }
+        return settings.displayMode.hint
+    }
+
     /// Supported terminals that are installed, plus the current choice so the picker never shows a blank.
     private var installedTerminals: [TerminalApp] {
         TerminalApp.allCases.filter {
@@ -28,8 +35,21 @@ struct GeneralSettingsView: View {
                 }
 
                 SettingsCard {
-                    SettingsRow(title: "Show timers", note: settings.displayMode.hint) {
+                    SettingsRow(title: "Show timers", note: displayHint) {
                         DisplayModePicker(state: state, intents: intents)
+                            .accessibilityHint(displayHint)
+                    }
+                    if settings.trackAuthored {
+                        Divider().overlay(.white.opacity(0.07))
+                        SettingsRow(title: "Two pills", note: "When review requests and your PRs both need you, each gets a pill. The timer pill always keeps the corner.") {
+                            SelectionPicker(title: "Two pills", selection: intents.setting(\.pillLayout, from: state),
+                                            options: [(.sideBySide, "Side by side"), (.stacked, "Stacked")])
+                        }
+                        Divider().overlay(.white.opacity(0.07))
+                        SettingsRow(title: "Menu bar count", note: "Show separate counts, one total, or just review requests. Only your PRs that need you count.") {
+                            SelectionPicker(title: "Menu bar count", selection: intents.setting(\.menuBarCount, from: state),
+                                            options: [(.split, "Reviews, then your PRs"), (.total, "One total"), (.reviewsOnly, "Reviews only")])
+                        }
                     }
                     Divider().overlay(.white.opacity(0.07))
                     SettingsRow(title: "Launch at login") {
@@ -44,7 +64,9 @@ struct GeneralSettingsView: View {
                 }
 
                 SettingsCard {
-                    SettingsRow(title: "Jiggle on new requests", note: "The widget wiggles when a request arrives, then every 12 working minutes until you open it. A glow instead with Reduce Motion.") {
+                    SettingsRow(title: "Jiggle on new requests", note: settings.trackAuthored
+                                    ? "The widget wiggles when a request arrives or one of your PRs needs you. Unread review requests wiggle again every 12 working minutes. A glow instead with Reduce Motion."
+                                    : "The widget wiggles when a request arrives, then every 12 working minutes until you open it. A glow instead with Reduce Motion.") {
                         Toggle("Jiggle on new requests", isOn: intents.setting(\.jiggleOnNewRequests, from: state))
                             .labelsHidden().toggleStyle(SettingsSwitchStyle())
                     }

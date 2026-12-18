@@ -40,10 +40,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             quit: { NSApp.terminate(nil) })
         intents.openDropdown = { [weak self] in self?.showDropdown() }
         intents.dismissPill = { [weak self] in self?.pill.dismiss() }
+        intents.mute = { engine.mute($0) }
+        intents.snoozeAuthored = { engine.snoozeAuthored($0, $1) }
+        intents.unsnoozeAuthored = { engine.unsnoozeAuthored($0) }
+        func write(_ action: AuthoredWriteAction, _ row: AuthoredRow, _ method: MergeMethod?, banner: AuthoredBanner.Merge? = nil) {
+            Task { @MainActor in
+                let presenter = AuthoredWritePresenter()
+                if let problem = await engine.writeAuthored(action, row: row, method: method, banner: banner, confirm: presenter.confirm) {
+                    await presenter.show(problem, pr: row.pr)
+                }
+            }
+        }
+        intents.merge = { write(.merge, $0, $1.flatMap(MergeMethod.init(rawValue:))) }
+        intents.mergeFromBanner = { row, banner in write(.merge, row, banner.method, banner: banner) }
+        intents.enableAutoMerge = { write(.autoMerge, $0, $1) }
+        intents.requestReview = { write(.requestReview, $0, nil) }
+        intents.nudgeReviewers = { write(.nudgeReviewers, $0, nil) }
         intents.checkForUpdates = { [updater] in updater?.checkForUpdateInformation() }
         intents.installUpdate = { [updater] in updater?.checkForUpdates() }
         intents.skipUpdate = { [updater] in updater?.skipAvailableUpdate() }
         intents.setChecksForUpdatesAutomatically = { [updater] in updater?.setChecksAutomatically($0) }
+
+        intents.runFix = { [actions] row, id in actions?.runFix(row, actionID: id) }
 
         notifications.connect(engine: engine, intents: intents)
         engine.onNotify = { [notifications] in notifications?.post($0) }
@@ -58,7 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow = SettingsWindowController(state: state, intents: intents)
         launchAtLogin = LaunchAtLogin(state: state, engine: engine, alerts: notifications)
         cue = NewRequestCue(state: state, notifications: notifications)
-        cue.start { [weak self] in self?.state.pillExpanded == true || self?.dropdown.isShown == true }
+        cue.start { [weak self] in
+            guard let self else { return false }
+            return pill.isListShown || dropdown.isShown
+        }
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -114,8 +135,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showDropdown() {
         guard !dropdown.isShown, let anchor = statusItem.buttonFrame else { return }
+        state.listOpened()   // the panel's view outlives each showing, so it can't tell an opening itself
         dropdown.show(below: anchor, on: statusItem.screen)
-        if dropdown.isShown { state.acknowledgeNewRows() }
+        if dropdown.isShown { state.acknowledgeVisibleRows() }
     }
 }
 

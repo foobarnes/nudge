@@ -34,6 +34,15 @@ struct GitHubClient: Sendable {
         let pageCosts: [Int]
     }
 
+    struct Authored: Sendable {
+        let nodes: [AuthoredNode]
+        let pagesSucceeded: Bool
+        let capped: Bool
+        var isComplete: Bool { pagesSucceeded && !capped }
+        let notice: SyncProblem?
+        let pageCosts: [Int]
+    }
+
     struct Teams: Sendable {
         let teams: Set<RequestTarget>
         let orgs: [String]
@@ -79,6 +88,53 @@ struct GitHubClient: Sendable {
                        sso: Self.ssoProblem(errors), pageCosts: costs)
     }
 
+    func fetchAuthored(token: String) async throws -> Authored {
+        var nodes: [AuthoredNode] = [], cursor: String?, costs: [Int] = [], errors: [GraphQLError] = []
+        var complete = true, capped = false
+        var seen = Set<String>()
+        for page in 1...Self.maxSearchPages {
+            let (data, pageErrors) = try await query(Self.authoredQuery, ["cursor": cursor], token: token,
+                                                     as: AuthoredData.self)
+            errors += pageErrors
+            if let limit = data.rateLimit {
+                costs.append(limit.cost)
+                Self.log.debug("authored search page cost \(limit.cost), remaining \(limit.remaining)")
+            }
+            for node in data.search.nodes {
+                switch node {
+                case let .pr(pr): if seen.insert(pr.id).inserted { nodes.append(pr) }
+                case .failed: complete = false
+                case .skipped: break
+                }
+            }
+            guard data.search.pageInfo.hasNextPage else { break }
+            guard let next = data.search.pageInfo.endCursor else { complete = false; break }
+            if page == Self.maxSearchPages { capped = true; break }
+            cursor = next
+        }
+        return Authored(nodes: nodes, pagesSucceeded: complete && errors.isEmpty, capped: capped,
+                        notice: Self.ssoProblem(errors), pageCosts: costs)
+    }
+
+    func fetchState(ids: [String], token: String) async throws -> [String: String] {
+        struct Variables: Encodable { let ids: [String] }
+        var states: [String: String] = [:]
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            let batch = Array(ids[start...].prefix(100))
+            let (data, errors) = try await query(Self.authoredStatesQuery, variables: Variables(ids: batch), token: token,
+                                                 as: PullRequestStatesData.self)
+            if let problem = Self.ssoProblem(errors) { throw SyncError.sso(problem) }
+            // An inaccessible node can be null alongside valid states for other PRs in the batch.
+            guard data.nodes.count == batch.count, errors.allSatisfy({ error in
+                guard error.type == "NOT_FOUND" || error.type == "FORBIDDEN",
+                      let index = error.nodeIndex, data.nodes.indices.contains(index) else { return false }
+                return data.nodes[index] == nil
+            }) else { throw SyncError.badResponse("authored PR state lookup") }
+            for case let pr? in data.nodes { states[pr.id] = pr.state }
+        }
+        return states
+    }
+
     private func allReviewers(_ pr: PRNode, token: String) async throws -> ReviewRequests {
         var requests = pr.reviewRequests
         while requests.pageInfo.hasNextPage, let cursor = requests.pageInfo.endCursor {
@@ -118,13 +174,21 @@ struct GitHubClient: Sendable {
 
     // MARK: Transport and error mapping
 
-    private struct Body: Encodable {
+    private struct Body<Variables: Encodable>: Encodable {
         let query: String
-        let variables: [String: String?]
+        let variables: Variables
     }
 
     func query<D: Decodable & Sendable>(_ query: String, _ variables: [String: String?], token: String,
                                         as type: D.Type) async throws -> (D, [GraphQLError]) {
+        try await self.query(query, variables: variables, token: token, as: type)
+    }
+
+    struct Rejection: Error { let message: String }
+
+    func query<D: Decodable & Sendable, Variables: Encodable>(
+        _ query: String, variables: Variables, token: String, as type: D.Type, mutation: Bool = false
+    ) async throws -> (D, [GraphQLError]) {
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -133,7 +197,10 @@ struct GitHubClient: Sendable {
 
         let data: Data, response: HTTPURLResponse
         do {
+            try Task.checkCancellation()
             (data, response) = try await transport.send(request)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as SyncError {
             throw error
         } catch {
@@ -146,6 +213,10 @@ struct GitHubClient: Sendable {
         case 403, 429:
             if let limit = rateLimit(response) { throw SyncError.rateLimited(until: limit.until) }
             if response.statusCode == 429 { throw SyncError.rateLimited(until: nil) }
+            if mutation, let scopes = response.value(forHTTPHeaderField: "x-oauth-scopes"),
+               !scopes.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == "repo" }) {
+                throw SyncError.insufficientScopes
+            }
             throw SyncError.badResponse("HTTP \(response.statusCode)")
         default: throw SyncError.badResponse("HTTP \(response.statusCode)")
         }
@@ -161,6 +232,7 @@ struct GitHubClient: Sendable {
             throw SyncError.rateLimited(until: rateLimit(response)?.until ?? reset.map(Date.init(timeIntervalSince1970:)))
         }
         if errors.contains(where: { $0.type == "INSUFFICIENT_SCOPES" }) { throw SyncError.insufficientScopes }
+        if mutation, let error = errors.first { throw Rejection(message: error.message) }
         guard let payload = body.data else { throw SyncError.badResponse(errors.first?.message ?? "no data") }
         return (payload, errors)
     }
@@ -193,8 +265,9 @@ struct GitHubClient: Sendable {
         issueCount
         pageInfo { hasNextPage endCursor }
         nodes { ... on PullRequest {
-          id number title url isDraft headRefName additions deletions changedFiles author { __typename login }
+          id number title url isDraft headRefName baseRefName additions deletions changedFiles author { __typename login }
           repository { nameWithOwner }
+          labels(first: 10) { nodes { name } }
           reviewRequests(first: 100) { pageInfo { hasNextPage endCursor } nodes { requestedReviewer {
             __typename ... on User { login } ... on Team { slug organization { login } } } } }
           timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT]) { nodes {
@@ -205,6 +278,40 @@ struct GitHubClient: Sendable {
         } }
       }
       rateLimit { cost remaining resetAt }
+    }
+    """
+
+    static let authoredQuery = """
+    query Authored($cursor: String) {
+      search(query: "is:open is:pr archived:false author:@me", type: ISSUE, first: 30, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ... on PullRequest {
+          id number title url isDraft createdAt headRefName headRefOid baseRefName additions deletions changedFiles
+          repository { nameWithOwner autoMergeAllowed viewerDefaultMergeMethod squashMergeAllowed rebaseMergeAllowed mergeCommitAllowed }
+          labels(first: 10) { nodes { name } }
+          reviewDecision mergeable mergeStateStatus
+          autoMergeRequest { enabledAt }
+          reviewRequests(first: 20) { nodes { requestedReviewer {
+            __typename ... on User { id login } ... on Bot { id login } ... on Mannequin { login }
+            ... on Team { id slug organization { login } }
+          } } }
+          latestReviews(first: 20) { nodes { author { login } state submittedAt bodyText comments(first: 1) { totalCount nodes { bodyText } } } }
+          commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state
+            contexts(first: 50) {
+              totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }
+              nodes { ... on CheckRun { name status conclusion startedAt completedAt }
+                      ... on StatusContext { context state createdAt } }
+            }
+          } } } }
+        } }
+      }
+      rateLimit { cost remaining resetAt }
+    }
+    """
+
+    static let authoredStatesQuery = """
+    query AuthoredStates($ids: [ID!]!) {
+      nodes(ids: $ids) { ... on PullRequest { id state } }
     }
     """
 

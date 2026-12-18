@@ -31,6 +31,89 @@ public enum SampleRows {
         ]
     }
 
+    /// The samples' signed-in user: the author of every authored sample, and the avatar that leads them under All.
+    public static let viewer = "octocat"
+
+    /// The five authored rows shared by the list, menu bar, pill, and settings mockups.
+    public static func authored(now: Date) -> [AuthoredRow] {
+        [
+            authoredRow(now: now, repo: "tinyparse/tinyparse", number: 512, title: "Handle CRLF line endings in the tokenizer",
+                        head: "octocat/crlf-tokens", days: 5, stageAge: 40 * 60, stage: .failing,
+                        track: Track(checks: .failed, reviews: .partial),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "carmen", verdict: .commented)],
+                        counts: CheckCounts(failed: 2, total: 14), failing: ["lint", "test (windows-latest)"],
+                        diff: DiffStat(additions: 31, deletions: 8, files: 3)),
+            authoredRow(now: now, repo: "acme/api", number: 4219, title: "API-198: Retry backoff for S3 uploads",
+                        head: "retry-uploads", days: 3, stageAge: 20 * 3600, stage: .changes,
+                        track: Track(checks: .passed, reviews: .changes),
+                        reviewers: [ReviewerState(login: "alice", verdict: .changes)],
+                        feedback: "Backoff should cap at 30s; see inline.", feedbackAuthor: "alice",
+                        diff: DiffStat(additions: 203, deletions: 57, files: 7)),
+            authoredRow(now: now, repo: "acme/api", number: 4230, title: "Add audit log export", head: "audit-export",
+                        days: 2, stageAge: 2 * 60, stage: .ready,
+                        track: Track(checks: .passed, reviews: .approved, merge: .mergeable),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "dana", verdict: .approved)],
+                        counts: CheckCounts(total: 14), diff: DiffStat(additions: 86, deletions: 12, files: 4)),
+            authoredRow(now: now, repo: "widgets-inc/web", number: 941, title: "Docs for the new auth flow", head: "auth-docs",
+                        days: 0.25, stageAge: 6 * 3600, stage: .inReview, track: Track(checks: .passed, reviews: .pending),
+                        reviewers: [ReviewerState(login: "bo", verdict: .pending), ReviewerState(login: "carmen", verdict: .pending)],
+                        diff: DiffStat(additions: 120, deletions: 4, files: 3)),
+            authoredRow(now: now, repo: "acme/infra", number: 97, title: "Speed up the CI cache", head: "ci-cache",
+                        days: 1, stageAge: 6 * 60, stage: .runningApproved, track: Track(checks: .running, reviews: .approved),
+                        reviewers: [ReviewerState(login: "dana", verdict: .approved)], counts: CheckCounts(total: 12, running: 3),
+                        diff: DiffStat(additions: 18, deletions: 22, files: 2)),
+        ]
+    }
+
+    public static func authoredStageExamples(now: Date) -> [AuthoredRow] {
+        authored(now: now) + [
+            authoredRow(now: now, repo: "acme/api", number: 4231, title: "Cache parsed headers between requests", head: "cache-headers",
+                        days: 1, stageAge: 1800, stage: .comments, track: Track(checks: .passed, reviews: .comments),
+                        reviewers: [ReviewerState(login: "carmen", verdict: .commented)], comments: 3,
+                        feedback: "Could we keep the original casing?", feedbackAuthor: "carmen"),
+            authoredRow(now: now, repo: "acme/infra", number: 99, title: "Split the config loader", head: "split-config",
+                        days: 4, stageAge: 3600, stage: .conflict, track: Track(checks: .passed, reviews: .approved, merge: .conflict),
+                        reviewers: [ReviewerState(login: "dana", verdict: .approved)], diff: DiffStat(additions: 64, deletions: 51, files: 3)),
+            authoredRow(now: now, repo: "tinyparse/tinyparse", number: 514, title: "Add a --json flag to the CLI", head: "json-output",
+                        days: 1, stageAge: 86_400, stage: .noReviewer, track: Track(checks: .passed)),
+            authoredRow(now: now, repo: "acme/api", number: 4232, title: "Document the webhook payload", head: "webhook-docs",
+                        days: 1, stageAge: 1200, stage: .partial, track: Track(checks: .passed, reviews: .partial),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved), ReviewerState(login: "dana", verdict: .pending)]),
+            authoredRow(now: now, repo: "acme/infra", number: 98, title: "Speed up dependency downloads", head: "dependency-cache",
+                        days: 1, stageAge: 120, stage: .running, track: Track(checks: .running), counts: CheckCounts(total: 12, running: 3)),
+            authoredRow(now: now, repo: "octocat/tools", number: 12, title: "Experiment with a faster parser", head: "fast-parser",
+                        days: 1, stageAge: 86_400, stage: .draft, track: Track()),
+            authoredRow(now: now, repo: "acme/api", number: 4233, title: "Update the deploy manifest", head: "deploy-manifest",
+                        days: 2, stageAge: 10_800, stage: .blocked, track: Track(checks: .passed, reviews: .approved),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved)]),
+            authoredRow(now: now, repo: "acme/api", number: 4229, title: "Add audit log pagination", head: "audit-pagination",
+                        days: 2, stageAge: 0, stage: .merged, track: Track(checks: .passed, reviews: .approved, merge: .merged),
+                        reviewers: [ReviewerState(login: "bo", verdict: .approved)]),
+        ]
+    }
+
+    /// Approved and waiting on checks, with no usable implicit method.
+    public static func autoMergeMethodChoice(now: Date) -> AuthoredRow {
+        authoredRow(now: now, repo: "acme/infra", number: 97, title: "Speed up the CI cache", head: "ci-cache",
+                    days: 1, stageAge: 360, stage: .runningApproved, track: Track(checks: .running, reviews: .approved),
+                    reviewers: [ReviewerState(login: "dana", verdict: .approved)], counts: CheckCounts(total: 12, running: 3),
+                    defaultMergeMethod: "MERGE", mergeMethods: [.squash, .rebase])
+    }
+
+    private static func authoredRow(now: Date, repo: String, number: Int, title: String, head: String, days: Double,
+                                    stageAge: TimeInterval, stage: Stage, track: Track, reviewers: [ReviewerState] = [],
+                                    counts: CheckCounts = CheckCounts(), failing: [String] = [], comments: Int = 0,
+                                    feedback: String? = nil, feedbackAuthor: String? = nil, diff: DiffStat? = nil,
+                                    defaultMergeMethod: String = "SQUASH", mergeMethods: [MergeMethod]? = nil) -> AuthoredRow {
+        AuthoredRow(pr: AuthoredPR(
+            prID: "PR_authored_sample_\(number)", repo: repo, title: title, headRef: head, baseRef: "main", number: number,
+            url: URL(string: "https://github.com/\(repo)/pull/\(number)")!, createdAt: now.addingTimeInterval(-days * 86_400),
+            stage: stage, stageSince: now.addingTimeInterval(-stageAge), track: track, reviewers: reviewers,
+            failingChecks: failing, checkCounts: counts, commentCount: comments, latestFeedback: feedback,
+            feedbackAuthor: feedbackAuthor, diff: diff, autoMergeAllowed: stage == .runningApproved || stage == .ready,
+            defaultMergeMethod: defaultMergeMethod, mergeMethods: mergeMethods))
+    }
+
     /// A two-line title for the hover card.
     public static func longTitle(now: Date) -> PRRow {
         row(now: now, id: "PR_e", repo: "acme/api", number: 4302,
@@ -90,6 +173,7 @@ public enum SampleScenario: String, CaseIterable, Sendable {
 }
 
 public extension NudgeState {
+    /// Review-only state for the legacy gallery scenes. Authored scenes opt in separately.
     static func sample(_ scenario: SampleScenario = .mixed, now: Date = .now) -> NudgeState {
         let state = NudgeState()
         let rows = SampleRows.all(now: now)
@@ -100,6 +184,7 @@ public extension NudgeState {
             OrgSummary(login: "widgets-inc", isViewer: false, waitingCount: 1),
             OrgSummary(login: "octocat", isViewer: true, waitingCount: 0),
         ]
+        state.settings.trackAuthored = false
         state.settings.orgRules = ["acme": .notify, "widgets-inc": .notify, "octocat": .silent]
         state.settings.repoRules = ["acme/infra": .silent, "acme/docs": .hidden]
         state.settings.actions = SampleRows.actions
@@ -134,6 +219,61 @@ public extension NudgeState {
             state.notice = SyncProblem(message: "Authorize SSO for acme", fix: "gh auth refresh")
         }
         return state
+    }
+}
+
+// MARK: Your PRs · Phase 2 (list)
+
+public extension NudgeState {
+    /// The mixed sample with your PRs tracked: four review requests and the five authored samples, on `filter`.
+    static func sampleAuthored(filter: ListFilterMode = .all, now: Date = .now) -> NudgeState {
+        let state = NudgeState.sample(.mixed, now: now)
+        state.settings.trackAuthored = true
+        state.authoredRows = SampleRows.authored(now: now)
+        state.listFilter = filter
+        return state
+    }
+}
+
+public extension View {
+    /// Letter avatars in place of GitHub's, so a gallery capture repeats without the network (`-letters`).
+    func placeholderAvatars(_ on: Bool) -> some View { environment(\.loadsAvatars, !on) }
+}
+
+/// Phase 2's views for the gallery: the authored row, its hover card, and the stage language sheet.
+public enum AuthoredGalleryViews {
+    /// Displays the production menu contents inline so gallery captures don't depend on opening a system menu.
+    @MainActor public static func rowActionMenu(_ row: AuthoredRow, state: NudgeState, intents: NudgeIntents) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AuthoredActionMenu(row: row, state: state, intents: intents, open: {}, customSnooze: {})
+        }
+        .buttonStyle(.plain)
+        .padding(12)
+    }
+
+    @MainActor public static func row(_ row: AuthoredRow, state: NudgeState, intents: NudgeIntents, revealed: Bool,
+                                      showsAvatar: Bool = true) -> some View {
+        AuthoredRowView(row: row, state: state, intents: intents, showsAvatar: showsAvatar, isActive: revealed)
+    }
+
+    @MainActor public static func hoverCard(_ row: AuthoredRow) -> some View {
+        AuthoredHoverCard(row: row, open: {})
+    }
+
+    /// Every stage: its chip, its tooltip as the glass capsule draws it, and its track with the PR's age.
+    @MainActor public static func stageSheet(now: Date = .now) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(SampleRows.authoredStageExamples(now: now)) { row in
+                HStack(spacing: 10) {
+                    StageChip(pr: row.pr, explains: false).frame(width: 118, alignment: .leading)
+                    TooltipBubble(text: row.pr.stageTooltip, shortcut: nil)
+                    Spacer(minLength: 8)
+                    StageTrack(pr: row.pr, opened: row.pr.createdAt)
+                }
+            }
+        }
+        .padding(16)
+        .foregroundStyle(Tokens.Palette.text)
     }
 }
 
@@ -182,5 +322,56 @@ private struct OpenCardRow: View {
             .environment(\.hoverCards, cards)
             .onChange(of: open, initial: true) { _, open in cards.openID = open ? row.id : nil }
     }
+}
+#endif
+
+
+#if DEBUG
+// Phase 4 Notifications gallery fixtures.
+public extension GalleryViews {
+    @MainActor static func authoredNotificationState(now: Date) -> NudgeState {
+        let state = NudgeState.sample(.mixed, now: now)
+        state.settings.trackAuthored = true
+        state.authoredRows = SampleRows.authored(now: now)
+        state.authoredOrgs = [
+            OrgSummary(login: "acme", isViewer: false, waitingCount: 3),
+            OrgSummary(login: "tinyparse", isViewer: false, waitingCount: 1),
+            OrgSummary(login: "widgets-inc", isViewer: false, waitingCount: 1),
+            OrgSummary(login: "octocat", isViewer: true, waitingCount: 0),
+        ]
+        state.settings.authoredOrgRules = ["octocat": .silent]
+        state.settings.authoredRepoRules = ["acme/infra": .silent]
+        return state
+    }
+
+    @MainActor static func authoredNotificationSettings(state: NudgeState, intents: NudgeIntents,
+                                                        rules: Bool) -> some View {
+        SettingsRootView(state: state, intents: intents, initialTab: .notifications)
+            .environment(\.loadsAvatars, false)
+            .environment(\.authoredNotificationsPreview, rules ? .rules : .events)
+    }
+}
+#endif
+
+// Phase 5: the Actions editor previews against the same synthetic PRs as the list.
+extension ActionPreview {
+    static func authoredPR(for action: ReviewAction) -> AuthoredPR {
+        let rows = SampleRows.authoredStageExamples(now: Date(timeIntervalSince1970: 1_800_000_000))
+        let preferred = ReviewAction.FixStage.allCases.first(where: action.fixWhen.contains) ?? .changes
+        return (rows.first { $0.pr.stage.rawValue == preferred.rawValue } ?? rows[0]).pr
+    }
+}
+
+#if DEBUG
+public extension SampleRows {
+    static let fixActions: [ReviewAction] = [
+        ReviewAction(name: "Address review", symbol: "text.bubble", kind: .terminal,
+                     template: #"printf '%s\n' "Review {url}" --notes {feedback}"#, runOn: [.fixMyPR]),
+        actions[0], actions[1],
+        ReviewAction(name: "Inspect failed checks", symbol: "arrow.clockwise", kind: .background,
+                     template: #"printf '%s\n' {failing}"#, runOn: [.fixMyPR], fixWhen: [.failing]),
+        ReviewAction(name: "Log to time tracker", symbol: "clock", kind: .background,
+                     template: #"printf '%s\n' "{repo}#{number}"#, runOn: [.startReview, .fixMyPR]),
+    ]
 }
 #endif

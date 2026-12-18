@@ -40,6 +40,15 @@ import Testing
         #expect(bare.diff == nil)
     }
 
+    @Test func filterMetadataSurvivesGraphQLResolution() throws {
+        var json = prJSON(reviewers: [user("octocat")], events: [])
+        json["baseRefName"] = "release/v2"
+        json["labels"] = ["nodes": [["name": "wip"], NSNull()]]
+        let pr = try #require(try resolve(json))
+        #expect(ListFilter(lane: .review, field: .baseBranch, value: "release/v2").matches(pr))
+        #expect(ListFilter(lane: .review, field: .label, value: "wip").matches(pr))
+    }
+
     @Test func draftExcluded() throws {
         #expect(try resolve(prJSON(draft: true, reviewers: [user("octocat")], events: [
             requested("RRE_a", "2026-01-05T10:00:00Z", user("octocat")),

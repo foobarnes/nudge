@@ -3,7 +3,8 @@ import NudgeCore
 import NudgeUI
 import SwiftUI
 
-// Dev harness: `swift run NudgeGallery [-scene <name>] [-dark] [-shot] [-fast] [-slow] [-notKey]`.
+// Dev harness: `swift run NudgeGallery [-scene <name>] [-dark] [-shot] [-fast] [-slow] [-notKey] [-letters]`.
+// `-letters` keeps every avatar on its letter, so captures repeat without the network.
 // Prints "WINDOW <number>" once shown, for `screencapture -l <number>`. Menus and popovers are opened by hand.
 // `-slow` runs the pill morph at 1/8 speed (frame inspection); `-notKey` hands key status to a helper window so
 // glass can be compared key vs. not key. The morph* scenes toggle the pill every 2.5s in each anchor corner; the
@@ -40,8 +41,29 @@ enum Scene: String, CaseIterable, Identifiable {
     case morphTopTrailing, morphTopLeading, morphBottomTrailing, morphBottomLeading
     case clearCollapsed, clearExpanded, clearCheck
     case newRequest, pillNew
+    // Your PRs · Phase 2 (list). `rowAuthoredDetail` stacks the four Your PR detail choices; `rowAuthoredActions`
+    // points at one row per primary action; `stageLanguage` lists every chip, tooltip and track.
+    case rowAuthoredRest, rowAuthoredHovered, rowAuthoredDetail, rowAuthoredActions, stageLanguage, hoverCardAuthored, hoverCardAuthoredOverflow, hoverCardAuthoredLongBody,
+         dropdownAll, dropdownYourPRs, pillExpandedAll, pillExpandedYourPRs, settingsListYourPRs
+    // Phase 4 Notifications gallery scenes.
+    case settingsNotificationsYourPRs, settingsNotificationsYourPRsRules
+    case settingsActionsFix, settingsActionsFixNarrow
+    // Your PRs · Phase 3 (pills). Replay drives local state only, including a second cue for the same unread PR.
+    case pillTwin, pillStacked, pillStackedBottom, pillYoursOnly, pillYoursReady, pillYoursNew, pillYoursHover,
+         pillTwinOffHours, pillYoursAllClear, pillYoursReplay, settingsGeneralYourPRs
+    case settingsListFilters
+    case rowAuthoredMerging, rowAuthoredAutoMergeMethods, settingsNotificationsYourPRsMerge
 
     var id: String { rawValue }
+
+    var isAuthoredList: Bool {
+        switch self {
+        case .rowAuthoredRest, .rowAuthoredHovered, .rowAuthoredDetail, .rowAuthoredActions, .stageLanguage,
+             .hoverCardAuthored, .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
+             .settingsListYourPRs, .settingsListFilters, .rowAuthoredMerging, .rowAuthoredAutoMergeMethods: true
+        default: false
+        }
+    }
 
     var isMorph: Bool { rawValue.hasPrefix("morph") }
     var isClear: Bool { rawValue.hasPrefix("clear") }
@@ -50,7 +72,7 @@ enum Scene: String, CaseIterable, Identifiable {
     var anchor: Alignment {
         switch self {
         case .morphTopLeading: .topLeading
-        case .morphBottomTrailing: .bottomTrailing
+        case .morphBottomTrailing, .pillStackedBottom: .bottomTrailing
         case .morphBottomLeading, .pillExpandedBottom: .bottomLeading
         default: .topTrailing
         }
@@ -63,6 +85,18 @@ enum Scene: String, CaseIterable, Identifiable {
 
     var size: CGSize {
         switch self {
+        case .pillYoursHover: CGSize(width: 540, height: 180)
+        case .rowAuthoredRest, .rowAuthoredHovered: CGSize(width: 500, height: 200)
+        case .rowAuthoredDetail: CGSize(width: 500, height: 330)
+        case .rowAuthoredActions: CGSize(width: 500, height: 520)
+        case .rowAuthoredMerging: CGSize(width: 500, height: 260)
+        case .rowAuthoredAutoMergeMethods: CGSize(width: 500, height: 300)
+        case .stageLanguage: CGSize(width: 700, height: 540)
+        case .hoverCardAuthored: CGSize(width: 460, height: 330)
+        case .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody: CGSize(width: 460, height: 490)
+        case .dropdownAll, .dropdownYourPRs: CGSize(width: 460, height: 800)
+        case .pillExpandedAll, .pillExpandedYourPRs: CGSize(width: 520, height: 540)
+        case .settingsListYourPRs, .settingsListFilters: CGSize(width: 984, height: 2030)
         case .pillExpanded, .pillExpandedBottom, .pillExpandedSnoozed, .pillExpandedNotice,
              .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck: CGSize(width: 520, height: 540)
@@ -74,7 +108,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .updateSkip: CGSize(width: 520, height: 230)
         case .hoverCardPopover: CGSize(width: 500, height: 680)
         case .workTimePopover, .snoozeMenu: CGSize(width: 440, height: 360)
-        case .settingsListNarrow: CGSize(width: 808, height: 728)
+        case .settingsListNarrow, .settingsActionsFixNarrow: CGSize(width: 808, height: 728)
         case _ where isSettings: CGSize(width: 984, height: 728)
         default: CGSize(width: 420, height: 180)
         }
@@ -84,7 +118,7 @@ enum Scene: String, CaseIterable, Identifiable {
     var wallpaperIsDark: Bool {
         if ProcessInfo.processInfo.arguments.contains("-dark") { return true }
         return switch self {
-        case .pillOffHours: true
+        case .pillOffHours, .pillTwinOffHours: true
         default: isSettings
         }
     }
@@ -110,11 +144,13 @@ struct GalleryView: View {
             .opacity(ProcessInfo.processInfo.arguments.contains("-shot") ? 0 : 1)
         }
         .frame(width: scene.size.width, height: scene.size.height)
+        .placeholderAvatars(ProcessInfo.processInfo.arguments.contains("-letters"))
         .environment(\.pillMotionScale, ProcessInfo.processInfo.arguments.contains("-slow") ? 8 : 1)
         .onChange(of: scene, initial: true) { _, scene in state = Self.state(for: scene) }
         .task(id: scene) {
             if scene.isClear { return await replayAllClear() }
             if scene == .newRequest { return await replayNewRequest() }
+            if scene == .pillYoursReplay { return await replayAuthoredPill() }
             if scene == .hoverCardPopover { return await reopenGrownCard() }
             if scene == .updateFlow { return await replayUpdate() }
             if scene == .updateSkip { return await replaySkip() }
@@ -193,6 +229,35 @@ struct GalleryView: View {
         }
     }
 
+    private func replayAuthoredPill() async {
+        let rows = Self.state(for: scene).authoredRows
+        guard let first = rows.first(where: { $0.pr.stage == .failing }) else { return }
+        while !Task.isCancelled {
+            // The two pulses deliberately keep the same ID and change its stage twice.
+            for stage in [Stage.changes, .failing] {
+                try? await Task.sleep(for: .seconds(1.8))
+                guard !Task.isCancelled else { return }
+                let pr = first.pr
+                let changed = AuthoredRow(pr: AuthoredPR(prID: pr.id, repo: pr.repo, title: pr.title, headRef: pr.headRef,
+                                                       baseRef: pr.baseRef, number: pr.number, url: pr.url,
+                                                       createdAt: pr.createdAt, stage: .changes))
+                state.authoredRows = rows.map { $0.id == first.id && stage == .changes ? changed : $0 }
+                state.newAuthoredIDs = [first.id]
+                state.newAuthoredPulse += 1
+                print("AUTHORED PULSE \(state.newAuthoredPulse), \(stage.rawValue), same PR \(first.id)")
+                fflush(stdout)
+            }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            state.newAuthoredIDs = []
+            state.authoredRows = rows.filter { !$0.pr.stage.isYourMove }
+            print("AUTHORED QUEUE EMPTY")
+            fflush(stdout)
+            try? await Task.sleep(for: .seconds(1.8))
+            state.authoredRows = rows
+        }
+    }
+
     /// Two requests wait; a third arrives (printing "NEW", the capture's time zero), a reminder follows 3s later
     /// ("REMIND"), then it's opened and the round restarts.
     private func replayNewRequest() async {
@@ -217,13 +282,98 @@ struct GalleryView: View {
     }
 
     @ViewBuilder private var content: some View {
+        if scene.isAuthoredList { authoredContent } else { reviewContent }
+    }
+
+    /// Your PRs · Phase 2 (list).
+    @ViewBuilder private var authoredContent: some View {
+        let samples = SampleRows.authoredStageExamples(now: .now)
+        switch scene {
+        case .rowAuthoredRest, .rowAuthoredHovered:
+            glassPanel {
+                AuthoredGalleryViews.row(samples[1], state: state, intents: intents, revealed: scene == .rowAuthoredHovered)
+                AuthoredGalleryViews.row(samples[6], state: state, intents: intents, revealed: false)
+            }
+        case .rowAuthoredDetail:
+            glassPanel {
+                ForEach(AuthoredDetail.allCases, id: \.self) { detail in
+                    AuthoredGalleryViews.row(samples[0], state: Self.authoredState { $0.authoredDetail = detail },
+                                             intents: intents, revealed: false)
+                }
+            }
+        case .rowAuthoredActions:
+            // One row per primary action: failing, conflict, comments, no reviewer, ready, in review, running.
+            glassPanel {
+                ForEach([0, 6, 5, 7, 2, 3, 4], id: \.self) { index in
+                    AuthoredGalleryViews.row(samples[index], state: state, intents: intents, revealed: true)
+                }
+            }
+        case .rowAuthoredAutoMergeMethods:
+            let row = SampleRows.autoMergeMethodChoice(now: .now)
+            VStack(alignment: .trailing, spacing: 6) {
+                glassPanel { AuthoredGalleryViews.row(row, state: state, intents: intents, revealed: true) }
+                glassCard { AuthoredGalleryViews.rowActionMenu(row, state: state, intents: intents) }
+                    .fixedSize()
+            }
+            .padding(24)
+        case .rowAuthoredMerging:
+            let ready = samples[2]
+            let merging = Self.authoredState()
+            let merged = samples.last { $0.pr.stage == .merged }
+            let _ = merging.authoredWrites[ready.id] = .merge
+            glassPanel {
+                AuthoredGalleryViews.row(ready, state: state, intents: intents, revealed: false)
+                AuthoredGalleryViews.row(ready, state: merging, intents: intents, revealed: false)
+                if let merged { AuthoredGalleryViews.row(merged, state: state, intents: intents, revealed: false) }
+            }
+        case .stageLanguage:
+            glassCard { AuthoredGalleryViews.stageSheet() }.padding(24)
+        case .hoverCardAuthored:
+            glassCard { AuthoredGalleryViews.hoverCard(samples[0]) }.padding(24)
+        case .hoverCardAuthoredOverflow:
+            let sample = samples[2].pr
+            let reviewers = (1...20).map { ReviewerState(login: "reviewer-\($0)", verdict: .approved) }
+            let pr = AuthoredPR(prID: sample.id, repo: sample.repo, title: sample.title, headRef: sample.headRef,
+                                baseRef: sample.baseRef, number: sample.number, url: sample.url,
+                                createdAt: sample.createdAt, stage: .ready, stageSince: sample.stageSince,
+                                track: Track(reviews: .approved, merge: .mergeable), reviewers: reviewers,
+                                diff: sample.diff)
+            glassCard { AuthoredGalleryViews.hoverCard(AuthoredRow(pr: pr)) }.padding(24)
+        case .hoverCardAuthoredLongBody:
+            let title = String(repeating: "Wide title text with multiple words ", count: 7)
+            let reviewers = (1...20).map { ReviewerState(login: "reviewer-\($0)", verdict: .pending) }
+            let checks = (1...3).map { "check-\($0) " + String(repeating: "W", count: 240) }
+            let sample = samples[0].pr
+            let pr = AuthoredPR(prID: sample.id, repo: sample.repo, title: title, headRef: sample.headRef,
+                                baseRef: sample.baseRef, number: sample.number, url: sample.url,
+                                createdAt: sample.createdAt, stage: .failing, stageSince: sample.stageSince,
+                                track: sample.track, reviewers: reviewers, failingChecks: checks, checkCounts: sample.checkCounts)
+            glassCard { AuthoredGalleryViews.hoverCard(AuthoredRow(pr: pr)) }.padding(24)
+        case .dropdownAll, .dropdownYourPRs:
+            DropdownView(state: state, intents: intents).padding(8)
+        case .pillExpandedAll, .pillExpandedYourPRs:
+            pill
+        default:
+            SettingsRootView(state: state, intents: intents, initialTab: .list).padding(24)
+        }
+    }
+
+    @MainActor private static func authoredState(_ change: (inout NudgeSettings) -> Void = { _ in }) -> NudgeState {
+        let state = NudgeState.sampleAuthored()
+        change(&state.settings)
+        return state
+    }
+
+    @ViewBuilder private var reviewContent: some View {
         switch scene {
         case .pillMixed, .pillFresh, .pillAmber, .pillRed, .pillTeam, .pillOffHours, .pillStale, .pillAuthError,
              .pillAllClear, .pillCheck, .pillDimmed, .pillLoading, .pillExpanded, .pillExpandedBottom,
              .pillExpandedSnoozed, .pillExpandedNotice:
             pill
         case .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
-             .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew:
+             .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew,
+             .pillTwin, .pillStacked, .pillStackedBottom, .pillYoursOnly, .pillYoursReady, .pillYoursNew,
+             .pillYoursHover, .pillTwinOffHours, .pillYoursAllClear, .pillYoursReplay:
             pill
         case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped, .dropdownUpdate,
              .dropdownUpdateInstalling, .updateFlow:
@@ -251,13 +401,21 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
+        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules, .settingsNotificationsYourPRsMerge:
+            GalleryViews.authoredNotificationSettings(state: state, intents: intents,
+                                                      rules: scene == .settingsNotificationsYourPRsRules)
+                .id(scene).padding(24)
+        case .settingsActionsFix, .settingsActionsFixNarrow:
+            SettingsRootView(state: state, intents: intents, initialTab: .actions).padding(24)
         case .settingsListNarrow:
             // The window's minimum width: the List preview moves above the settings.
             SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 760).padding(24)
-        case .settingsGeneral, .settingsGeneralUpdate, .settingsList, .settingsListBusy, .settingsNotifications,
+        case .settingsGeneral, .settingsGeneralUpdate, .settingsGeneralYourPRs, .settingsList, .settingsListBusy, .settingsNotifications,
              .settingsActions, .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
              .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
+        default:
+            EmptyView()   // the authored scenes draw in `authoredContent`
         }
     }
 
@@ -265,7 +423,9 @@ struct GalleryView: View {
     /// scene is smaller than that (the shell's window root works the same way).
     private var pill: some View {
         Color.clear
-            .overlay(alignment: scene.anchor) { PillView(state: state, intents: intents, anchor: scene.anchor) }
+            .overlay(alignment: scene.anchor) {
+                PillView(state: state, intents: intents, anchor: scene.anchor, authoredHovered: scene == .pillYoursHover)
+            }
             .padding(24)
     }
 
@@ -317,6 +477,31 @@ struct GalleryView: View {
     @MainActor private static func state(for scene: Scene) -> NudgeState {
         let s: NudgeState
         switch scene {
+        case .dropdownYourPRs:
+            s = .sampleAuthored(filter: .mine)
+            s.settings.listOpensOn = .mine   // the dropdown applies List opens on as it appears
+        case .pillExpandedAll, .pillExpandedYourPRs:
+            s = .sampleAuthored(filter: scene == .pillExpandedAll ? .all : .mine)
+            s.settings.listOpensOn = scene == .pillExpandedAll ? .all : .mine   // applied as the card opens
+            s.pillExpanded = true
+        case .settingsListFilters:
+            s = .sampleAuthored()
+            s.settings.filters = [
+                ListFilter(lane: .review, field: .author, value: "dependabot"),
+                ListFilter(lane: .authored, field: .label, value: "wip"),
+                ListFilter(lane: .both, field: .repo, value: "acme/sandbox-*"),
+            ]
+        case _ where scene.isAuthoredList: s = .sampleAuthored()
+        case .pillTwin, .pillStacked, .pillStackedBottom, .pillYoursOnly, .pillYoursReady, .pillYoursNew,
+             .pillYoursHover, .pillTwinOffHours, .pillYoursAllClear, .pillYoursReplay, .settingsGeneralYourPRs:
+            s = .sampleAuthored()
+            if scene == .pillStacked || scene == .pillStackedBottom { s.settings.pillLayout = .stacked }
+            if scene == .pillStackedBottom { s.pillEdge = .bottom }
+            if scene == .pillYoursOnly || scene == .pillYoursReady || scene == .pillYoursAllClear { s.rows = [] }
+            if scene == .pillYoursReady { s.authoredRows = s.authoredRows.filter { $0.pr.stage == .ready } }
+            if scene == .pillYoursAllClear { s.authoredRows = s.authoredWaiting }
+            if scene == .pillYoursNew { s.newAuthoredIDs = Set(s.authoredNeedsYou.prefix(1).map(\.id)) }
+            if scene == .pillTwinOffHours { s.isOffHours = true }
         case .pillFresh, .newRequest: s = .sample(.fresh)
         case .pillNew:
             s = .sample(.fresh)
@@ -370,6 +555,11 @@ struct GalleryView: View {
             s.settings.showFileCount = true
             s.settings.showDiffBar = true
             s.settings.tintUrgentRows = true
+        case .settingsActionsFix, .settingsActionsFixNarrow:
+            s = .sample(.mixed)
+            s.settings.trackAuthored = true
+            s.settings.actions = SampleRows.fixActions
+            s.settings.terminalApp = .ghostty
         case .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             s = .sample(.mixed)
             s.updates?.phase = switch scene {
@@ -378,6 +568,9 @@ struct GalleryView: View {
             case .settingsAboutAvailable: .available(version: "0.5.0")
             default: .failed(message: "Couldn't reach GitHub. Check your connection.")
             }
+        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules, .settingsNotificationsYourPRsMerge:
+            s = GalleryViews.authoredNotificationState(now: Date(timeIntervalSince1970: 1_797_526_800))
+            s.settings.allowMergeFromBanners = scene == .settingsNotificationsYourPRsMerge
         default: s = .sample(.mixed)
         }
         return s

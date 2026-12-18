@@ -48,6 +48,13 @@ struct RequestState: Codable, Equatable, Sendable {
 
 /// UserDefaults persistence: settings are global, request state is namespaced `state.<login>.*`.
 struct Store {
+    /// Switching viewers clears the prior viewer's authored mutes and snoozes.
+    struct AuthoredSuppression: Codable {
+        let login: String
+        var stages: [String: Stage] = [:]
+        var snoozes: [String: Date]? // Older stores only contain muted stages.
+    }
+
     let defaults: UserDefaults
 
     func loadSettings() -> NudgeSettings { load("settings") ?? NudgeSettings() }
@@ -55,6 +62,25 @@ struct Store {
 
     func loadState(login: String) -> RequestState { load("state.\(login).requests") ?? RequestState() }
     func save(_ state: RequestState, login: String) { save(state, "state.\(login).requests") }
+
+    func loadAuthoredSuppression(login: String) -> AuthoredSuppression {
+        if let saved: AuthoredSuppression = load("state.authoredMutes"), saved.login == login { return saved }
+        return AuthoredSuppression(login: login)
+    }
+
+    func save(_ suppression: AuthoredSuppression) {
+        save(suppression, "state.authoredMutes")
+    }
+
+    func confirmedWrites(login: String, repo: String) -> Set<String> {
+        load("state.\(login.lowercased()).writeConfirmations.\(repo.lowercased())") ?? []
+    }
+
+    func confirmWrite(_ action: AuthoredWriteAction, login: String, repo: String) {
+        var confirmed = confirmedWrites(login: login, repo: repo)
+        confirmed.insert(action.rawValue)
+        save(confirmed, "state.\(login.lowercased()).writeConfirmations.\(repo.lowercased())")
+    }
 
     private func load<T: Decodable>(_ key: String) -> T? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }

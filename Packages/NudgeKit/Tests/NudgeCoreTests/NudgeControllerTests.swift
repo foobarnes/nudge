@@ -34,6 +34,36 @@ import Testing
         #expect(s.newRequestPulse == 0)
     }
 
+    @Test func mixedFixtureDrivesAuthoredRowsAndPreservesReviewRows() throws {
+        let c = controller("authored-dev.json")
+        var snapshot: SyncSnapshot?
+        c.onSnapshot = { snapshot = $0 }
+        c.updateSettings { $0.trackAuthored = false }
+        c.start()
+        defer { c.stop() }
+        #expect(c.state.rows.map(\.pr.number) == [4188, 4211, 930, 88])
+        #expect(c.state.authoredRows.isEmpty)
+        c.updateSettings { $0.trackAuthored = true }
+        let failing = try #require(c.state.authoredRows.first { $0.pr.number == 512 }?.pr)
+        #expect(failing.stage == .failing)
+        #expect(failing.createdAt == now.addingTimeInterval(-5 * 86_400))
+        #expect(failing.stageSince == now.addingTimeInterval(-40 * 60))
+        #expect(failing.checkCounts.failed == 2)
+        #expect(!c.state.authoredRows.contains { $0.pr.stage == .draft })
+        c.updateSettings { $0.includeDrafts = true }
+        c.syncNow()
+        #expect(snapshot?.authored.contains { $0.stage == .draft } == true)
+        #expect(c.state.authoredWaiting.contains { $0.pr.stage == .draft })
+        #expect(c.state.authoredNeedsYou.contains { $0.pr.stage == .ready })
+        #expect(!c.state.hasHiddenAuthoredRows)
+        c.updateSettings { $0.authoredOrgRules["ACME"] = .hidden }
+        #expect(c.state.authoredRows.allSatisfy { $0.pr.owner != "acme" })
+        #expect(c.state.hasHiddenAuthoredRows)
+        #expect(c.state.rows.count == 4)
+        c.updateSettings { $0.trackAuthored = false }
+        #expect(!c.state.hasHiddenAuthoredRows)
+    }
+
     @Test func zeroAndThreeFixtures() {
         let zero = controller("zero-prs.json")
         zero.start()
@@ -181,13 +211,13 @@ import Testing
 @Suite struct FixtureLoaderTests {
     @Test func loadsRelativeAges() throws {
         let now = Date()
-        let prs = try FixtureLoader.load(fixtureURL("four-prs.json"), now: now)
+        let prs = try FixtureLoader.load(fixtureURL("four-prs.json"), now: now).reviews
         #expect(prs.map(\.title) == ["Rate-limit retries for webhooks", "Fix token refresh race",
                                      "Export reports to CSV", "Bump build dependencies"])
         #expect(prs[0].waitingSince == now.addingTimeInterval(-93_600))
         #expect(prs[3].via == .team(org: "acme", slug: "backend"))
         #expect(prs[3].url.absoluteString == "https://github.com/acme/infra/pull/88")
-        #expect(try FixtureLoader.load(fixtureURL("zero-prs.json")).isEmpty)
+        #expect(try FixtureLoader.load(fixtureURL("zero-prs.json")).reviews.isEmpty)
     }
 
     @Test func unknownTimeWhenAgeMissing() {

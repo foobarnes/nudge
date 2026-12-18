@@ -24,9 +24,7 @@ final class ActionRunner {
 
     /// `actionID == nil` runs every `runOnStart` action in order, or opens the PR when there are none.
     func startReview(_ row: PRRow, actionID: ReviewAction.ID?) {
-        let key = "\(row.id)|\(actionID?.uuidString ?? "start")"
-        if let last = lastStart[key], Date().timeIntervalSince(last) < Self.debounce { return }
-        lastStart[key] = Date()
+        guard shouldRun(key: "review|\(row.id)|\(actionID?.uuidString ?? "batch")") else { return }
 
         let actions = state.settings.actions
         let selected = actionID.map { id in actions.filter { $0.id == id } } ?? actions.filter(\.runOnStart)
@@ -35,13 +33,39 @@ final class ActionRunner {
             return
         }
         // Launch in list order without waiting; one failing launch doesn't stop the rest.
-        for action in selected { run(action, pr: row.pr) }
+        for action in selected {
+            run(action, repo: row.pr.repo, number: row.pr.number) {
+                try ActionRendering.render(action, pr: row.pr, allowedSchemes: state.settings.allowedURLSchemes)
+            }
+        }
     }
 
-    func run(_ action: ReviewAction, pr: WaitingPR) {
+    func runFix(_ row: AuthoredRow, actionID: ReviewAction.ID?) {
+        let pr = row.pr
+        guard shouldRun(key: "fix|\(row.id)|\(pr.stage.rawValue)|\(actionID?.uuidString ?? "batch")") else { return }
+        switch FixActions.plan(for: pr, in: state.settings.actions, actionID: actionID) {
+        case let .run(actions):
+            for action in actions {
+                run(action, repo: pr.repo, number: pr.number) {
+                    try ActionRendering.render(action, pr: pr, allowedSchemes: state.settings.allowedURLSchemes)
+                }
+            }
+        case let .open(url): NSWorkspace.shared.open(url)
+        case .none: break
+        }
+    }
+
+    private func shouldRun(key: String) -> Bool {
+        let now = Date()
+        if let last = lastStart[key], now.timeIntervalSince(last) < Self.debounce { return false }
+        lastStart[key] = now
+        return true
+    }
+
+    private func run(_ action: ReviewAction, repo: String, number: Int, render: () throws -> RenderedAction) {
         let rendered: RenderedAction
         do {
-            rendered = try ActionRendering.render(action, pr: pr, allowedSchemes: state.settings.allowedURLSchemes)
+            rendered = try render()
         } catch {
             let message = (error as? ActionTemplateError)?.message ?? error.localizedDescription
             alerts.alert(title: "“\(action.name)” couldn't run", body: message)
@@ -57,8 +81,8 @@ final class ActionRunner {
                 do {
                     let file = try writeScript(script)
                     switch action.kind {
-                    case .background: enqueue(BackgroundJob(name: action.name, script: file, label: pr.repo + "#" + String(pr.number)))
-                    case .terminal, .openURL: openInTerminal(file, actionName: action.name, repo: pr.repo)
+                    case .background: enqueue(BackgroundJob(name: action.name, script: file, label: "\(repo)#\(number)"))
+                    case .terminal, .openURL: openInTerminal(file, actionName: action.name, repo: repo)
                     }
                 } catch {
                     alerts.alert(title: "“\(action.name)” couldn't run", body: error.localizedDescription)

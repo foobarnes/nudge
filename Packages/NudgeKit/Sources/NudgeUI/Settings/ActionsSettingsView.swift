@@ -7,13 +7,16 @@ struct ActionsSettingsView: View {
     @State private var selectedID: ReviewAction.ID?
 
     private var actions: [ReviewAction] { state.settings.actions }
+    private var authoredEnabled: Bool { state.settings.trackAuthored }
     private var selected: ReviewAction? { actions.first { $0.id == selectedID } ?? actions.first }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom) {
-                SettingsHeader(title: "Start review actions",
-                               subtitle: "Checked actions all run when you press Start. Any action can also run alone from the Start menu.")
+                SettingsHeader(title: authoredEnabled ? "Actions" : "Start review actions",
+                               subtitle: authoredEnabled
+                                   ? "Checked actions run from the violet button: Start on a review, or Fix on a PR of yours. Any action can also run alone from its menu."
+                                   : "Checked actions all run when you press Start. Any action can also run alone from the Start menu.")
                 Spacer()
                 Button("New action", action: addAction).buttonStyle(SettingsButtonStyle(prominent: true))
             }
@@ -21,15 +24,16 @@ struct ActionsSettingsView: View {
                 ScrollView {
                     SettingsCard(padding: 6) { list }
                 }
-                .frame(width: 224)
+                .frame(width: authoredEnabled ? 240 : 224)
                 ScrollView {
                     SettingsCard(padding: 16) {
                         if let selected {
                             ActionEditor(action: binding(for: selected), terminal: state.settings.terminalApp,
+                                         authoredEnabled: authoredEnabled,
                                          allowedSchemes: intents.setting(\.allowedURLSchemes, from: state),
                                          delete: { remove(selected) })
                         } else {
-                            Text("Add an action to run when you start a review.")
+                            Text(authoredEnabled ? "Add an action to run from a pull request." : "Add an action to run when you start a review.")
                                 .font(Tokens.Typo.settingsBody).foregroundStyle(Tokens.Palette.settingsSecondary)
                         }
                     }
@@ -42,12 +46,14 @@ struct ActionsSettingsView: View {
         VStack(spacing: 2) {
             ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                 ActionCardRow(action: action, selected: action.id == selected?.id,
-                              runOnStart: binding(for: action).runOnStart,
+                              authoredEnabled: authoredEnabled,
+                              checkLabel: authoredEnabled ? "Run \(action.name) from the violet button" : "Run \(action.name) on Start",
+                              isChecked: checked(for: action),
                               canMoveUp: index > 0, canMoveDown: index < actions.count - 1,
                               select: { selectedID = action.id }, move: { move(action, by: $0) })
             }
             if actions.isEmpty {
-                Text("No actions yet. Start opens the PR in your browser.")
+                Text(authoredEnabled ? "No actions yet. The violet button opens GitHub." : "No actions yet. Start opens the PR in your browser.")
                     .font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
                     .padding(12)
             }
@@ -62,6 +68,15 @@ struct ActionsSettingsView: View {
                         if let i = settings.actions.firstIndex(where: { $0.id == action.id }) { settings.actions[i] = updated }
                     }
                 })
+    }
+
+    private func checked(for action: ReviewAction) -> Binding<Bool> {
+        let action = binding(for: action)
+        guard authoredEnabled else { return action.runOnStart }
+        return Binding(get: {
+            let value = action.wrappedValue
+            return !value.runOn.isEmpty && (value.runsAutomatically || value.runOnStart)
+        }, set: { action.wrappedValue.runsAutomatically = $0 })
     }
 
     private func addAction() {
@@ -88,7 +103,9 @@ struct ActionsSettingsView: View {
 private struct ActionCardRow: View {
     let action: ReviewAction
     let selected: Bool
-    @Binding var runOnStart: Bool
+    let authoredEnabled: Bool
+    let checkLabel: String
+    @Binding var isChecked: Bool
     let canMoveUp: Bool
     let canMoveDown: Bool
     let select: () -> Void
@@ -96,7 +113,7 @@ private struct ActionCardRow: View {
     @State private var hovered = false
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: authoredEnabled ? 7 : 11) {
             Image(systemName: action.symbol.isEmpty ? "questionmark" : action.symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(action.kind.iconTint)
@@ -107,6 +124,7 @@ private struct ActionCardRow: View {
                 HStack(spacing: 5) {
                     SettingsChip(action.kind.title)
                     if action.repeatCount > 1 { SettingsChip("×\(action.repeatCount)") }
+                    if authoredEnabled, let chip = action.triggerChip { SettingsChip(chip, accent: true) }
                 }
                 .fixedSize()
             }
@@ -119,10 +137,13 @@ private struct ActionCardRow: View {
                 }
                 .transition(.opacity)
             }
-            Toggle("Run \(action.name) on Start", isOn: $runOnStart)
+            Toggle(checkLabel, isOn: $isChecked)
                 .labelsHidden().toggleStyle(.checkbox)
+                .disabled(authoredEnabled && action.runOn.isEmpty)
+                .help(automaticRunHint)
+                .accessibilityHint(automaticRunHint)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, authoredEnabled ? 8 : 12).padding(.vertical, 10)
         .background {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(selected ? Tokens.Palette.accent.opacity(0.28) : hovered ? .white.opacity(0.05) : .clear)
@@ -140,6 +161,11 @@ private struct ActionCardRow: View {
         .accessibilityAction(named: "Move down") { move(1) }
     }
 
+    private var automaticRunHint: String {
+        guard authoredEnabled, action.runOn.contains(.fixMyPR), !action.runsAutomatically, action.runOnStart else { return "" }
+        return "Only Start review is active. Uncheck and recheck to also run on Fix my PR."
+    }
+
     private func reorderButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 8, weight: .heavy)).frame(width: 18, height: 12)
@@ -153,59 +179,65 @@ private struct ActionCardRow: View {
 
 struct SettingsChip: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    let accent: Bool
+    init(_ text: String, accent: Bool = false) { self.text = text; self.accent = accent }
 
     var body: some View {
         Text(text)
             .font(Tokens.Typo.caption)
-            .foregroundStyle(Color(hex: 0xD6D6DB))
+            .foregroundStyle(accent ? Tokens.Palette.tokenText : Color(hex: 0xD6D6DB))
             .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(accent ? Tokens.Palette.tokenChip : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
 private struct ActionEditor: View {
     @Binding var action: ReviewAction
     let terminal: TerminalApp
+    let authoredEnabled: Bool
     @Binding var allowedSchemes: [String]
     let delete: () -> Void
     @State private var schemesText = ""
 
-    private static let tokens = ["{url}", "{repo}", "{owner}", "{name}", "{number}", "{branch}", "{title}"]
+    private static let triggers: [(Set<ReviewAction.Trigger>, String)] = [
+        ([.startReview], "Start review"), ([.fixMyPR], "Fix my PR"), ([.startReview, .fixMyPR], "Both"), ([], "Manual only"),
+    ]
+    private static let baseTokens = ["url", "repo", "owner", "name", "number", "branch", "title"]
+    private var runsOnFix: Bool { authoredEnabled && action.runOn.contains(.fixMyPR) }
+    private var tokens: [String] { Self.baseTokens + (authoredEnabled ? ActionRendering.authoredTokenNames : []) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(spacing: 14) {
+            if authoredEnabled {
+                HStack(alignment: .top, spacing: 12) {
                     field("Name") { TextField("Name", text: $action.name).textFieldStyle(SettingsFieldStyle()) }
-                    field("Symbol") { SymbolPicker(symbol: $action.symbol) }
+                    runsAs
                 }
-                VStack(alignment: .leading, spacing: 14) {
-                    field("Runs as") {
-                        SelectionPicker(title: "Runs as", selection: $action.kind,
-                                        options: ReviewAction.Kind.allCases.map { ($0, $0.title) })
+                HStack(alignment: .top, spacing: 12) {
+                    field("Runs on") {
+                        SelectionPicker(title: "Runs on", selection: $action.runOn, options: Self.triggers)
                             .frame(height: Tokens.Size.settingsControl)
                     }
-                    if action.kind == .openURL {
-                        field("Allowed URL schemes") {
-                            TextField("https, diagram", text: $schemesText)
-                                .textFieldStyle(SettingsFieldStyle())
-                                .onSubmit(commitSchemes)
-                                .onChange(of: schemesText) { commitSchemes() }
-                        }
-                    } else if action.kind == .terminal {
-                        field("Opens in") { SettingsChip(terminal.title) }
-                    }
+                    field("Symbol") { SymbolPicker(symbol: $action.symbol) }
                 }
+                if runsOnFix { fixWhen }
+                if action.kind == .openURL { urlSchemes }
+            } else {
+                reviewOnlyFields
             }
             field(action.kind == .openURL ? "URL" : "Command") {
                 TemplateEditor(text: $action.template)
                 FlowLayout(spacing: 6) {
-                    ForEach(Self.tokens, id: \.self) { token in
-                        Button(token) { insert(token) }.buttonStyle(TokenChipStyle())
+                    ForEach(tokens, id: \.self) { name in
+                        let token = "{\(name)}"
+                        Button(token) { insert(token) }
+                            .buttonStyle(TokenChipStyle(outlined: ActionRendering.authoredTokenNames.contains(name)))
                     }
-                    Text("Click to insert").font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
-                        .padding(.leading, 4)
+                    if !authoredEnabled { tokenHint("Click to insert").padding(.leading, 4) }
+                }
+                if authoredEnabled {
+                    tokenHint("Click to insert · outlined ones are new: review text, failing check names")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack(spacing: 22) {
@@ -213,10 +245,18 @@ private struct ActionEditor: View {
                     Text("Repeat").font(Tokens.Typo.settingsBody.weight(.semibold))
                     RepeatStepper(value: $action.repeatCount)
                 }
-                Toggle("Run when I press Start", isOn: $action.runOnStart)
-                    .toggleStyle(.checkbox)
-                    .font(Tokens.Typo.settingsBody.weight(.semibold))
+                if !authoredEnabled {
+                    Toggle("Run when I press Start", isOn: $action.runOnStart)
+                        .toggleStyle(.checkbox)
+                        .font(Tokens.Typo.settingsBody.weight(.semibold))
+                }
                 Spacer(minLength: 0)
+                if authoredEnabled && action.kind == .terminal {
+                    HStack(spacing: 6) {
+                        Text("Opens in").foregroundStyle(Tokens.Palette.settingsSecondary)
+                        SettingsChip(terminal.title)
+                    }.font(Tokens.Typo.settingsBody)
+                }
             }
             preview
             HStack {
@@ -227,6 +267,61 @@ private struct ActionEditor: View {
         }
         .onAppear { schemesText = allowedSchemes.joined(separator: ", ") }
         .onChange(of: action.id) { schemesText = allowedSchemes.joined(separator: ", ") }
+    }
+
+    private var reviewOnlyFields: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 14) {
+                field("Name") { TextField("Name", text: $action.name).textFieldStyle(SettingsFieldStyle()) }
+                field("Symbol") { SymbolPicker(symbol: $action.symbol) }
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                runsAs
+                if action.kind == .openURL { urlSchemes }
+                else if action.kind == .terminal { field("Opens in") { SettingsChip(terminal.title) } }
+            }
+        }
+    }
+
+    private var runsAs: some View {
+        field("Runs as") {
+            SelectionPicker(title: "Runs as", selection: $action.kind,
+                            options: ReviewAction.Kind.allCases.map { ($0, $0.title) })
+                .frame(height: Tokens.Size.settingsControl)
+        }
+    }
+
+    private var urlSchemes: some View {
+        field("Allowed URL schemes") {
+            TextField("https, diagram", text: $schemesText)
+                .textFieldStyle(SettingsFieldStyle())
+                .onSubmit(commitSchemes)
+                .onChange(of: schemesText) { commitSchemes() }
+        }
+    }
+
+    private var fixWhen: some View {
+        field("Fix my PR when") {
+            FlowLayout(spacing: 8) {
+                ForEach(ReviewAction.FixStage.allCases, id: \.self) { stage in
+                    let parts = stage.checkboxLabel
+                    Toggle(isOn: Binding(get: { action.fixWhen.contains(stage) }, set: { enabled in
+                        if enabled { action.fixWhen.insert(stage) } else { action.fixWhen.remove(stage) }
+                    })) {
+                        HStack(spacing: 4) {
+                            Chip(symbol: parts.symbol, text: parts.word, fill: Tokens.StageColor.fill(parts.tone),
+                                 color: Tokens.StageColor.text(parts.tone))
+                            Text(parts.suffix)
+                        }
+                    }
+                    .accessibilityLabel("\(parts.word) \(parts.suffix)")
+                    .toggleStyle(.checkbox)
+                    .font(Tokens.Typo.settingsBody)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(.black.opacity(0.22), in: .rect(cornerRadius: 8))
+                }
+            }
+        }
     }
 
     private var problems: [String] {
@@ -262,15 +357,26 @@ private struct ActionEditor: View {
                     .font(Tokens.Typo.rowSubtitle.weight(.semibold)).foregroundStyle(Tokens.Tier.text(.amber))
             }
             if problems.isEmpty {
-                Label(action.kind == .openURL ? "Tokens are percent-encoded into the URL" : "PR text is passed as data, never as code",
+                Label(previewNote,
                       systemImage: "checkmark.shield")
                     .font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.ok)
             }
         }
     }
 
+    private var previewNote: String {
+        if action.kind == .openURL { return "Tokens are percent-encoded into the URL" }
+        return authoredEnabled ? "PR text is passed as data, never as code. Review text is quoted the same way."
+            : "PR text is passed as data, never as code"
+    }
+
     private var rendered: Result<RenderedAction, Error> {
-        Result { try ActionRendering.render(action, pr: ActionPreview.pr, allowedSchemes: allowedSchemes) }
+        Result {
+            if runsOnFix {
+                return try ActionRendering.render(action, pr: ActionPreview.authoredPR(for: action), allowedSchemes: allowedSchemes)
+            }
+            return try ActionRendering.render(action, pr: ActionPreview.pr, allowedSchemes: allowedSchemes)
+        }
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -279,6 +385,10 @@ private struct ActionEditor: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tokenHint(_ text: String) -> some View {
+        Text(text).font(Tokens.Typo.rowSubtitle).foregroundStyle(Tokens.Palette.settingsSecondary)
     }
 
     private func insert(_ token: String) {
@@ -313,6 +423,8 @@ private struct TemplateEditor: View {
 }
 
 private struct TokenChipStyle: ButtonStyle {
+    var outlined = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Tokens.Typo.codeSmall)
@@ -320,6 +432,9 @@ private struct TokenChipStyle: ButtonStyle {
             .padding(.horizontal, 5).padding(.vertical, 2)
             .background(Tokens.Palette.tokenChip.opacity(configuration.isPressed ? 1.6 : 1),
                         in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay {
+                if outlined { RoundedRectangle(cornerRadius: 5).strokeBorder(Tokens.Palette.tokenText.opacity(0.7), lineWidth: 1) }
+            }
     }
 }
 
@@ -376,5 +491,25 @@ extension ReviewAction.Kind {
 
     var iconTint: Color {
         self == .terminal ? Tokens.Palette.ok : .white
+    }
+}
+
+private extension ReviewAction {
+    var triggerChip: String? {
+        if runOn.count > 1 { return "Both" }
+        if runOn.contains(.fixMyPR) { return "Fix" }
+        if runOn.contains(.startReview) { return "Start" }
+        return nil
+    }
+}
+
+private extension ReviewAction.FixStage {
+    var checkboxLabel: (word: String, suffix: String, symbol: String, tone: Tokens.StageColor.Tone) {
+        switch self {
+        case .changes: ("Changes", "requested", "plusminus.circle.fill", .red)
+        case .failing: ("Failing", "checks", "xmark.circle.fill", .red)
+        case .comments: ("Comments", "left", "text.bubble.fill", .amber)
+        case .conflict: ("Conflict", "with main", "exclamationmark.triangle.fill", .amber)
+        }
     }
 }

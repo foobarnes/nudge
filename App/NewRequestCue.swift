@@ -19,14 +19,19 @@ final class NewRequestCue {
         sound?.volume = Self.volume
     }
 
-    /// `isLooking` reports whether the card or dropdown is open, which counts as seeing a request the moment it lands.
-    func start(isLooking: @escaping @MainActor () -> Bool) {
+    /// A pulse counts as seen when an open list shows its lane.
+    func start(isListShown: @escaping @MainActor () -> Bool) {
         var lastPulse = state.newRequestPulse
         observeChanges({ [state] in state.newRequestPulse }) { [weak self] pulse in
             guard let self, pulse > lastPulse else { return }
             lastPulse = pulse
-            if isLooking() { return self.state.acknowledgeNewRows() }
+            if isListShown(), state.showsReviewLane { return state.acknowledgeNewRows() }
             self.arrived()
+        }
+        observeChanges({ [state] in state.newAuthoredPulse }) { [weak self] _ in
+            // Authored banners provide their own sound. Pill-only cues must stay quiet.
+            guard let self, isListShown(), state.showsAuthoredLane else { return }
+            state.acknowledgeNewAuthoredRows()
         }
         observeChanges({ [state] in state.hasNewRows }) { [weak self] hasNew in
             if !hasNew { self?.reminderTask?.cancel() }
@@ -39,6 +44,7 @@ final class NewRequestCue {
         Task {
             // The banner chimes on its own when notifications may play sounds; don't double up.
             if await notifications.bannersPlaySound() { return }
+            if !state.settings.filters.isEmpty, !state.hasNewRows { return }
             play()
         }
     }
