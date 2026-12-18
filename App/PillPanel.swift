@@ -178,7 +178,7 @@ final class PillController: NSObject, NSWindowDelegate {
                     if moved {
                         self.snap()
                     } else if wasPressed, !self.cardOpen, self.authoredContains(mouse) {
-                        self.setExpanded(true, fromAuthored: true)
+                        self.setExpanded(true, fromAuthored: true, hoverRegion: self.authoredCapsuleFrame)
                         self.panel.allowKey = true
                         self.panel.makeKey()
                         return true
@@ -429,9 +429,9 @@ final class PillController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Esc collapses while the pointer is still over the pill; don't re-expand until it really leaves.
+    /// Suppress hover on Esc only inside the window, where AppKit can report a later exit.
     private func escape() {
-        hoverSuppressed = mouseInside
+        hoverSuppressed = panel.frame.contains(NSEvent.mouseLocation)
         setExpanded(false)
     }
 
