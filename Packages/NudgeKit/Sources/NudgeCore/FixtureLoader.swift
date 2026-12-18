@@ -41,6 +41,7 @@ enum FixtureLoader {
         var files: Int?
         var autoMergeAllowed: Bool?
         var defaultMergeMethod: String?
+        var githubReportsMergeBlocked: Bool?
 
         func resolve(now: Date) -> AuthoredPR {
             let createdAt = now.addingTimeInterval(-openedSecondsAgo)
@@ -54,7 +55,8 @@ enum FixtureLoader {
                 checkCounts: checkCounts ?? CheckCounts(), commentCount: commentCount ?? 0, latestFeedback: latestFeedback,
                 feedbackAuthor: feedbackAuthor, labels: labels ?? [],
                 diff: files.map { DiffStat(additions: additions ?? 0, deletions: deletions ?? 0, files: $0) },
-                autoMergeAllowed: autoMergeAllowed ?? false, defaultMergeMethod: defaultMergeMethod)
+                autoMergeAllowed: autoMergeAllowed ?? false, defaultMergeMethod: defaultMergeMethod,
+                githubReportsMergeBlocked: githubReportsMergeBlocked ?? false)
         }
     }
 

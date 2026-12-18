@@ -107,6 +107,10 @@ final class NudgeController: NudgeEngine {
                 authored = []
                 state.newAuthoredIDs = []
                 state.authoredIsComplete = true
+                state.authoredIsLoading = false
+            } else if previous == nil {
+                state.authoredIsComplete = false
+                state.authoredIsLoading = true
             }
             if let engine { Task { await engine.trigger(.wake) } }
         }
@@ -132,6 +136,7 @@ final class NudgeController: NudgeEngine {
             if state.settings.trackAuthored {
                 authored = result.snapshot.authored
                 state.authoredIsComplete = result.snapshot.authoredIsComplete
+                state.authoredIsLoading = false
             }
             viewerOrgs = result.orgs
             lastSync = result.snapshot.fetchedAt
@@ -147,6 +152,7 @@ final class NudgeController: NudgeEngine {
             onSnapshot?(result.snapshot)
         case let .failed(error):
             state.authoredIsComplete = !state.settings.trackAuthored
+            state.authoredIsLoading = false
             state.status = .stale(lastSync: lastSync, problem: error.problem)
             if error == .notLoggedIn, !problemNotified {
                 problemNotified = true
@@ -255,6 +261,7 @@ final class NudgeController: NudgeEngine {
         let settings = state.settings
         guard settings.trackAuthored else {
             if !state.authoredRows.isEmpty { state.authoredRows = [] }
+            state.hasHiddenAuthoredRows = false
             return
         }
         authored.removeAll { $0.mergedExpiry.map { $0 <= stamp } == true }
@@ -264,6 +271,8 @@ final class NudgeController: NudgeEngine {
                                            repoRules: settings.authoredRepoRules)
             return level == .hidden ? nil : AuthoredRow(pr: pr, level: level)
         }
+        let hasHidden = rows.count { $0.pr.stage != .merged } < prs.count { $0.stage != .merged }
+        if hasHidden != state.hasHiddenAuthoredRows { state.hasHiddenAuthoredRows = hasHidden }
         if rows != state.authoredRows { state.authoredRows = rows }
         guard let expiry = authored.compactMap(\.mergedExpiry).min() else { return }
         mergedExpiryTask = Task { [weak self] in

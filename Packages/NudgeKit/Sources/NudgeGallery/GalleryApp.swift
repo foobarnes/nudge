@@ -3,7 +3,8 @@ import NudgeCore
 import NudgeUI
 import SwiftUI
 
-// Dev harness: `swift run NudgeGallery [-scene <name>] [-dark] [-shot] [-fast] [-slow] [-notKey]`.
+// Dev harness: `swift run NudgeGallery [-scene <name>] [-dark] [-shot] [-fast] [-slow] [-notKey] [-letters]`.
+// `-letters` keeps every avatar on its letter, so captures repeat without the network.
 // Prints "WINDOW <number>" once shown, for `screencapture -l <number>`. Menus and popovers are opened by hand.
 // `-slow` runs the pill morph at 1/8 speed (frame inspection); `-notKey` hands key status to a helper window so
 // glass can be compared key vs. not key. The morph* scenes toggle the pill every 2.5s in each anchor corner; the
@@ -40,8 +41,21 @@ enum Scene: String, CaseIterable, Identifiable {
     case morphTopTrailing, morphTopLeading, morphBottomTrailing, morphBottomLeading
     case clearCollapsed, clearExpanded, clearCheck
     case newRequest, pillNew
+    // Your PRs · Phase 2 (list). `rowAuthoredDetail` stacks the four Your PR detail choices; `rowAuthoredActions`
+    // points at one row per primary action; `stageLanguage` lists every chip, tooltip and track.
+    case rowAuthoredRest, rowAuthoredHovered, rowAuthoredDetail, rowAuthoredActions, stageLanguage, hoverCardAuthored, hoverCardAuthoredOverflow, hoverCardAuthoredLongBody,
+         dropdownAll, dropdownYourPRs, pillExpandedAll, pillExpandedYourPRs, settingsListYourPRs
 
     var id: String { rawValue }
+
+    var isAuthoredList: Bool {
+        switch self {
+        case .rowAuthoredRest, .rowAuthoredHovered, .rowAuthoredDetail, .rowAuthoredActions, .stageLanguage,
+             .hoverCardAuthored, .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
+             .settingsListYourPRs: true
+        default: false
+        }
+    }
 
     var isMorph: Bool { rawValue.hasPrefix("morph") }
     var isClear: Bool { rawValue.hasPrefix("clear") }
@@ -63,6 +77,15 @@ enum Scene: String, CaseIterable, Identifiable {
 
     var size: CGSize {
         switch self {
+        case .rowAuthoredRest, .rowAuthoredHovered: CGSize(width: 500, height: 200)
+        case .rowAuthoredDetail: CGSize(width: 500, height: 330)
+        case .rowAuthoredActions: CGSize(width: 500, height: 520)
+        case .stageLanguage: CGSize(width: 700, height: 540)
+        case .hoverCardAuthored: CGSize(width: 460, height: 330)
+        case .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody: CGSize(width: 460, height: 490)
+        case .dropdownAll, .dropdownYourPRs: CGSize(width: 460, height: 800)
+        case .pillExpandedAll, .pillExpandedYourPRs: CGSize(width: 520, height: 540)
+        case .settingsListYourPRs: CGSize(width: 984, height: 1500)
         case .pillExpanded, .pillExpandedBottom, .pillExpandedSnoozed, .pillExpandedNotice,
              .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
              .clearCollapsed, .clearExpanded, .clearCheck: CGSize(width: 520, height: 540)
@@ -110,6 +133,7 @@ struct GalleryView: View {
             .opacity(ProcessInfo.processInfo.arguments.contains("-shot") ? 0 : 1)
         }
         .frame(width: scene.size.width, height: scene.size.height)
+        .placeholderAvatars(ProcessInfo.processInfo.arguments.contains("-letters"))
         .environment(\.pillMotionScale, ProcessInfo.processInfo.arguments.contains("-slow") ? 8 : 1)
         .onChange(of: scene, initial: true) { _, scene in state = Self.state(for: scene) }
         .task(id: scene) {
@@ -217,6 +241,71 @@ struct GalleryView: View {
     }
 
     @ViewBuilder private var content: some View {
+        if scene.isAuthoredList { authoredContent } else { reviewContent }
+    }
+
+    /// Your PRs · Phase 2 (list).
+    @ViewBuilder private var authoredContent: some View {
+        let samples = SampleRows.authoredStageExamples(now: .now)
+        switch scene {
+        case .rowAuthoredRest, .rowAuthoredHovered:
+            glassPanel {
+                AuthoredGalleryViews.row(samples[1], state: state, intents: intents, revealed: scene == .rowAuthoredHovered)
+                AuthoredGalleryViews.row(samples[6], state: state, intents: intents, revealed: false)
+            }
+        case .rowAuthoredDetail:
+            glassPanel {
+                ForEach(AuthoredDetail.allCases, id: \.self) { detail in
+                    AuthoredGalleryViews.row(samples[0], state: Self.authoredState { $0.authoredDetail = detail },
+                                             intents: intents, revealed: false)
+                }
+            }
+        case .rowAuthoredActions:
+            // One row per primary action: failing, conflict, comments, no reviewer, ready, in review, running.
+            glassPanel {
+                ForEach([0, 6, 5, 7, 2, 3, 4], id: \.self) { index in
+                    AuthoredGalleryViews.row(samples[index], state: state, intents: intents, revealed: true)
+                }
+            }
+        case .stageLanguage:
+            glassCard { AuthoredGalleryViews.stageSheet() }.padding(24)
+        case .hoverCardAuthored:
+            glassCard { AuthoredGalleryViews.hoverCard(samples[0]) }.padding(24)
+        case .hoverCardAuthoredOverflow:
+            let sample = samples[2].pr
+            let reviewers = (1...20).map { ReviewerState(login: "reviewer-\($0)", verdict: .approved) }
+            let pr = AuthoredPR(prID: sample.id, repo: sample.repo, title: sample.title, headRef: sample.headRef,
+                                baseRef: sample.baseRef, number: sample.number, url: sample.url,
+                                createdAt: sample.createdAt, stage: .ready, stageSince: sample.stageSince,
+                                track: Track(reviews: .approved, merge: .mergeable), reviewers: reviewers,
+                                diff: sample.diff)
+            glassCard { AuthoredGalleryViews.hoverCard(AuthoredRow(pr: pr)) }.padding(24)
+        case .hoverCardAuthoredLongBody:
+            let title = String(repeating: "Wide title text with multiple words ", count: 7)
+            let reviewers = (1...20).map { ReviewerState(login: "reviewer-\($0)", verdict: .pending) }
+            let checks = (1...3).map { "check-\($0) " + String(repeating: "W", count: 240) }
+            let sample = samples[0].pr
+            let pr = AuthoredPR(prID: sample.id, repo: sample.repo, title: title, headRef: sample.headRef,
+                                baseRef: sample.baseRef, number: sample.number, url: sample.url,
+                                createdAt: sample.createdAt, stage: .failing, stageSince: sample.stageSince,
+                                track: sample.track, reviewers: reviewers, failingChecks: checks, checkCounts: sample.checkCounts)
+            glassCard { AuthoredGalleryViews.hoverCard(AuthoredRow(pr: pr)) }.padding(24)
+        case .dropdownAll, .dropdownYourPRs:
+            DropdownView(state: state, intents: intents).padding(8)
+        case .pillExpandedAll, .pillExpandedYourPRs:
+            pill
+        default:
+            SettingsRootView(state: state, intents: intents, initialTab: .list).padding(24)
+        }
+    }
+
+    @MainActor private static func authoredState(_ change: (inout NudgeSettings) -> Void = { _ in }) -> NudgeState {
+        let state = NudgeState.sampleAuthored()
+        change(&state.settings)
+        return state
+    }
+
+    @ViewBuilder private var reviewContent: some View {
         switch scene {
         case .pillMixed, .pillFresh, .pillAmber, .pillRed, .pillTeam, .pillOffHours, .pillStale, .pillAuthError,
              .pillAllClear, .pillCheck, .pillDimmed, .pillLoading, .pillExpanded, .pillExpandedBottom,
@@ -258,6 +347,8 @@ struct GalleryView: View {
              .settingsActions, .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
              .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
+        default:
+            EmptyView()   // the authored scenes draw in `authoredContent`
         }
     }
 
@@ -317,6 +408,14 @@ struct GalleryView: View {
     @MainActor private static func state(for scene: Scene) -> NudgeState {
         let s: NudgeState
         switch scene {
+        case .dropdownYourPRs:
+            s = .sampleAuthored(filter: .mine)
+            s.settings.listOpensOn = .mine   // the dropdown applies List opens on as it appears
+        case .pillExpandedAll, .pillExpandedYourPRs:
+            s = .sampleAuthored(filter: scene == .pillExpandedAll ? .all : .mine)
+            s.settings.listOpensOn = scene == .pillExpandedAll ? .all : .mine   // applied as the card opens
+            s.pillExpanded = true
+        case _ where scene.isAuthoredList: s = .sampleAuthored()
         case .pillFresh, .newRequest: s = .sample(.fresh)
         case .pillNew:
             s = .sample(.fresh)

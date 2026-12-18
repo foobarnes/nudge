@@ -273,13 +273,13 @@ public struct PillView: View {
         VStack(spacing: 2) {
             HStack(spacing: 8) {
                 Text("Waiting on you").font(Tokens.Typo.pillLabel)
-                Text(verbatim: "\(state.rows.count)")
+                Text(verbatim: "\(state.waitingOnYouCount)")
                     .font(Tokens.Typo.chip).monospacedDigit()
                     .foregroundStyle(Tokens.Palette.secondary)
                     .padding(.horizontal, 8).padding(.vertical, 2)
                     .background(Tokens.Palette.fill, in: Capsule())
                     .contentTransition(.numericText(countsDown: true))
-                    .motion(Motion.roll, value: state.rows.count)
+                    .motion(Motion.roll, value: state.waitingOnYouCount)
                 Spacer()
                 HeaderButtons(intents: intents)
             }
@@ -287,6 +287,8 @@ public struct PillView: View {
             .foregroundStyle(Tokens.Palette.text)
             .contentShape(Rectangle())
             .contextMenu { PillContextMenu(state: state, intents: intents) }
+
+            if state.settings.trackAuthored { ListFilterBar(state: state, inset: 0) }
 
             RowList(state: state, intents: intents, live: expanded, cardEdge: state.pillEdge.cardArrowEdge,
                     reveal: RowList.Reveal(shown: expanded, fromBottom: anchoredAtBottom, animation: timing.row))
@@ -445,62 +447,6 @@ extension Alignment {
         case (_, .leading): .bottomLeading
         default: .bottomTrailing
         }
-    }
-}
-
-/// The scrolling list of rows with slide-in/out transitions, shared by the pill and the dropdown.
-struct RowList: View {
-    /// Pill-only: rows fade and slide 6pt from the anchor side, staggered, as the card opens.
-    struct Reveal {
-        var shown: Bool
-        var fromBottom: Bool
-        var animation: (Int, Bool) -> Animation
-    }
-
-    let state: NudgeState
-    let intents: NudgeIntents
-    var live: Bool
-    var cardEdge: Edge = .bottom
-    var activeID: String? = nil
-    var reveal: Reveal? = nil
-    @Environment(\.hoverCards) private var cards
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let groups = state.groups
-        let order = Dictionary(uniqueKeysWithValues: groups.flatMap(\.rows).enumerated().map { ($1.id, $0) })
-        ScrollView {
-            VStack(spacing: 2) {
-                ForEach(groups) { group in
-                    if group.key != .all {
-                        RowGroupHeader(group: group)
-                            .opacity(reveal?.shown == false ? 0 : 1)
-                            .transition(.opacity)
-                    }
-                    ForEach(group.rows) { row in
-                        let index = order[row.id] ?? 0
-                        PRRowView(row: row, state: state, intents: intents, live: live, isActive: row.id == activeID, cardEdge: cardEdge)
-                            .id(row.id)
-                            .opacity(reveal?.shown == false ? 0 : 1)
-                            .offset(y: rowOffset)
-                            .animation(reveal.map { $0.animation(index, $0.shown) }, value: reveal?.shown)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .leading).combined(with: .opacity),
-                                removal: .move(edge: .trailing).combined(with: .opacity)))
-                    }
-                }
-            }
-            .motion(Motion.rowSlide, value: groups.flatMap(\.rows).map(\.id))
-        }
-        .scrollIndicators(.automatic)
-        .scrollBounceBehavior(.basedOnSize)
-        .onScrollPhaseChange { _, phase in cards.scrolling = phase != .idle }
-        .onAppear { cards.activate() }
-    }
-
-    private var rowOffset: CGFloat {
-        guard let reveal, !reveal.shown, !reduceMotion else { return 0 }
-        return reveal.fromBottom ? 6 : -6
     }
 }
 

@@ -54,9 +54,13 @@ import Testing
         #expect(snapshot?.authored.contains { $0.stage == .draft } == true)
         #expect(c.state.authoredWaiting.contains { $0.pr.stage == .draft })
         #expect(c.state.authoredNeedsYou.contains { $0.pr.stage == .ready })
+        #expect(!c.state.hasHiddenAuthoredRows)
         c.updateSettings { $0.authoredOrgRules["ACME"] = .hidden }
         #expect(c.state.authoredRows.allSatisfy { $0.pr.owner != "acme" })
+        #expect(c.state.hasHiddenAuthoredRows)
         #expect(c.state.rows.count == 4)
+        c.updateSettings { $0.trackAuthored = false }
+        #expect(!c.state.hasHiddenAuthoredRows)
     }
 
     @Test func zeroAndThreeFixtures() {

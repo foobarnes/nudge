@@ -63,6 +63,54 @@ struct RowContextMenu: View {
     }
 }
 
+/// Right-click menu for one of your PRs.
+struct AuthoredRowContextMenu: View {
+    let row: AuthoredRow
+    let state: NudgeState
+    let intents: NudgeIntents
+    let open: () -> Void
+    let showDetails: () -> Void
+
+    var body: some View {
+        Button(action: open) { Label("Open on GitHub", systemImage: "arrow.up.right") }
+            .keyboardShortcut("o", modifiers: .command)
+        if let action = row.pr.primaryAction, action != .open {
+            Button { AuthoredActionMenu.perform(action, row: row, intents: intents, open: open) } label: {
+                // Menus draw SF Symbols only; the merge actions go without an icon.
+                if action.symbol == Glyph.merge { Text(action.label) } else { Label(action.label, systemImage: action.symbol) }
+            }
+        }
+        if row.pr.stage.fixStage != nil {
+            let fixes = row.pr.fixActions(in: state.settings.actions)
+            Menu {
+                ForEach(fixes) { action in
+                    Button { intents.runFix(row, action.id) } label: { Label(action.name, systemImage: action.symbol) }
+                }
+                if fixes.isEmpty { Text("No Fix my PR actions yet") }
+            } label: {
+                Label("Run Action", systemImage: "terminal")
+            }
+        }
+        Divider()
+        if row.pr.stage != .merged {
+            Button { intents.mute(row) } label: { Label("Mute Until It Needs You", systemImage: "bell.slash") }
+        }
+        Divider()
+        Button { copy(row.pr.url.absoluteString) } label: { Label("Copy Link", systemImage: "link") }
+        Button { copy(row.pr.title) } label: { Label("Copy Title", systemImage: "doc.on.doc") }
+        Button { copy(row.pr.headRef) } label: { Label("Copy Branch", systemImage: "arrow.triangle.branch") }
+        Button { copy("\(row.pr.repo)#\(row.pr.number)") } label: {
+            Label("Copy “\(row.pr.repo)#\(String(row.pr.number))”", systemImage: "number")
+        }
+        Button(action: showDetails) { Label("Show Details", systemImage: "info.circle") }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
 /// Right-click menu for the collapsed capsule, the expanded pill's chrome, and the dropdown header.
 struct PillContextMenu: View {
     let state: NudgeState

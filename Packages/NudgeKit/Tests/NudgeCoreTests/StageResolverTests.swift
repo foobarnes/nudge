@@ -42,6 +42,13 @@ import Testing
             #expect(pr.track.merge == .blocked)
         case "blocked":
             #expect(pr.track.merge == .blocked)
+            #expect(!pr.githubReportsMergeBlocked)
+            let blocked = base.merging(overrides) { _, value in value }
+                .merging(["mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED"]) { _, value in value }
+            let blockedNode = try decoder.decode(AuthoredNode.self, from: JSONSerialization.data(withJSONObject: blocked))
+            let known = StageResolver.resolve(blockedNode, viewer: "octocat", now: iso("2026-12-17T15:00:00Z"))
+            #expect(known.stage == .blocked)
+            #expect(known.githubReportsMergeBlocked)
         case "merged":
             #expect(pr.track.merge == .merged)
         default: break

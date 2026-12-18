@@ -76,6 +76,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let labels: [String]
     public let diff: DiffStat?
     public let isDraft: Bool
+    public let githubReportsMergeBlocked: Bool
     public let autoMergeAllowed: Bool
     public let autoMergeEnabled: Bool
     public let defaultMergeMethod: String?
@@ -85,7 +86,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
                 reviewers: [ReviewerState] = [], failingChecks: [String] = [], checkCounts: CheckCounts = CheckCounts(),
                 commentCount: Int = 0, latestFeedback: String? = nil, feedbackAuthor: String? = nil, labels: [String] = [],
                 diff: DiffStat? = nil, isDraft: Bool = false, autoMergeAllowed: Bool = false,
-                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil) {
+                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false) {
         self.prID = prID
         self.repo = repo
         self.title = title
@@ -106,6 +107,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.labels = labels
         self.diff = diff
         self.isDraft = isDraft || stage == .draft
+        self.githubReportsMergeBlocked = githubReportsMergeBlocked
         self.autoMergeAllowed = autoMergeAllowed
         self.autoMergeEnabled = autoMergeEnabled
         self.defaultMergeMethod = defaultMergeMethod
@@ -116,6 +118,9 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public var approvals: Int { reviewers.count { $0.verdict == .approved } }
     public var pendingReviewers: Int { reviewers.count { $0.verdict == .pending } }
 
+    /// Approvals out of the people or teams who approved or still have an outstanding request.
+    public var approvalProgress: String { "\(approvals) of \(approvals + pendingReviewers)" }
+
     public var stageLabel: String {
         switch stage {
         case .failing: checkCounts.failed > 0 ? "\(checkCounts.failed) failing" : "Checks failing"
@@ -125,7 +130,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         case .noReviewer: "No reviewer"
         case .ready: "Ready"
         case .runningApproved, .running: "Running"
-        case .partial: "\(approvals) of \(approvals + pendingReviewers)"
+        case .partial: approvalProgress
         case .inReview: "In review"
         case .draft: "Draft"
         case .blocked: "Blocked"

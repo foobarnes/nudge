@@ -1,3 +1,4 @@
+import AppKit
 import NudgeCore
 import SwiftUI
 
@@ -98,8 +99,10 @@ struct PRRowView: View {
 
     /// The tracker key, if the title starts with one, muted before the rest: secondary grey at medium weight, the
     /// subtitle's color, so it stays as legible as line 2 on the hover fill (tertiary grey fell under 3:1 there).
-    private var title: Text {
-        let parts = row.titleParts
+    private var title: Text { Self.title(row.pr.title) }
+
+    static func title(_ title: String) -> Text {
+        let parts = PRRow.titleParts(title)
         guard let key = parts.key else { return Text(verbatim: parts.rest) }
         let dimmed = Text(verbatim: "\(key) ").foregroundStyle(Tokens.Palette.secondary).fontWeight(.medium)
         return Text("\(dimmed)\(parts.rest)")
@@ -202,6 +205,219 @@ struct PRRowView: View {
             }
         } else {
             showBreakdown = false
+        }
+    }
+}
+
+/// One of your PRs: the review row with three differences. Your avatar leads the title where the lanes mix (All), a
+/// stage chip ends line one in place of the timer, and line two's right side shows the track and the PR's age in
+/// place of work time. Hover swaps that for the actions: a violet button that follows the stage, Mute, and Open.
+struct AuthoredRowView: View {
+    let row: AuthoredRow
+    let state: NudgeState
+    let intents: NudgeIntents
+    /// Off under the Your PRs filter, where every row is yours.
+    var showsAvatar = true
+    var isActive = false
+    var cardEdge: Edge = .bottom
+    @Environment(\.hoverCards) private var cards
+    @Environment(\.openURL) private var openURL
+    @State private var hovered = false
+    @State private var textHovered = false
+    @State private var actionsHovered = false
+    @State private var chipHovered = false
+    @State private var actionLabel = ActionLabel()
+
+    private var pr: AuthoredPR { row.pr }
+    private var revealed: Bool { hovered || isActive }
+    private var cardID: String { ListEntry.authored(row).id }
+
+    var body: some View {
+        Button { act(open) } label: { content }
+            .buttonStyle(RowButtonStyle(highlighted: revealed))
+            .focusable(false)
+            .onHover { hovered = $0 }
+            .hoverCard(authored: row, id: cardID, open: open, arrowEdge: cardEdge, textHovered: textHovered,
+                       rowHovered: hovered, actionsHovered: actionsHovered || chipHovered)
+            .contextMenu {
+                AuthoredRowContextMenu(row: row, state: state, intents: intents, open: open,
+                                       showDetails: { cards.toggle(cardID) })
+            }
+            .motion(Motion.crossfade, value: revealed)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(pr.accessibilityLabel())
+            .accessibilityHint("Opens the pull request")
+            .accessibilityActions {
+                if let action = pr.primaryAction, action != .open {
+                    Button(action.label) { perform(action) }
+                }
+                Button("Mute until it needs you") { intents.mute(row) }
+            }
+    }
+
+    private var content: some View {
+        VStack(spacing: Tokens.Space.rowLines) {
+            HStack(alignment: .center, spacing: 8) {
+                if showsAvatar {
+                    Avatar(login: state.viewerLogin ?? "?", size: 16).clipShape(Circle())
+                }
+                if state.settings.showPRNumber {
+                    Text(verbatim: "#\(pr.number)")
+                        .font(Tokens.Typo.rowNumber)
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+                PRRowView.title(pr.title)
+                    .font(Tokens.Typo.rowTitle)
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onHover { textHovered = $0 }
+                StageChip(pr: pr, stale: !state.authoredIsComplete).onHover { chipHovered = $0 }
+            }
+            .foregroundStyle(Tokens.Palette.text)
+            // The height of a review row's first line (its 18pt timer), so both lanes keep one row rhythm.
+            .frame(height: Self.lineOneHeight)
+            HStack(alignment: .center, spacing: 12) {
+                subtitle
+                Group {
+                    if revealed {
+                        actions
+                    } else {
+                        detail
+                    }
+                }
+                .transition(.opacity)
+                .frame(height: IconButtonStyle.height)
+                .animation(.easeOut(duration: 0.15), value: revealed)
+            }
+        }
+        .padding(.horizontal, Tokens.Space.rowH)
+        .padding(.vertical, Tokens.Space.rowV)
+    }
+
+    static let lineOneHeight: CGFloat = 21
+
+    /// Owner avatar, repo, diff; or the hovered action button's name in the same spot (0.12s cross-fade).
+    private var subtitle: some View {
+        let label = actionLabel.text
+        return ZStack(alignment: .leading) {
+            Text(label ?? "")
+                .font(Tokens.Typo.rowSubtitle.weight(.semibold))
+                .lineLimit(1)
+                .opacity(label == nil ? 0 : 1)
+                .accessibilityHidden(label == nil)
+            details.opacity(label == nil ? 1 : 0).accessibilityHidden(label != nil)
+        }
+        .foregroundStyle(Tokens.Palette.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.easeInOut(duration: 0.12), value: label)
+        .contentShape(Rectangle())
+        .onHover { textHovered = $0 }
+    }
+
+    private var details: some View {
+        let grouping = state.settings.groupBy
+        return HStack(spacing: 6) {
+            if grouping != .repository, grouping != .owner { Avatar(login: pr.owner, size: 16) }
+            if grouping != .repository {
+                Text(verbatim: pr.name)
+                    .lineLimit(1).truncationMode(.tail)
+                    .layoutPriority(-1)
+            }
+            if let diff = pr.diff {
+                if grouping != .repository { Text(verbatim: "·").foregroundStyle(Tokens.Palette.tertiary) }
+                if state.settings.showFileCount {
+                    Label(diff.filesLabel, systemImage: "doc")
+                        .labelStyle(MiniLabelStyle())
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+                DiffStatView(diff: diff, showsBar: state.settings.showDiffBar && !revealed)
+            }
+        }
+        .font(Tokens.Typo.rowSubtitle)
+    }
+
+    /// Track and age, per Settings › List › Your PR detail.
+    @ViewBuilder private var detail: some View {
+        switch state.settings.authoredDetail {
+        case .checksAndAge: StageTrack(pr: pr, opened: pr.createdAt)
+        case .age: StageTrack(pr: pr, opened: pr.createdAt, showsNodes: false)
+        case .checks: StageTrack(pr: pr)
+        // Holds line two at the actions' height so the row doesn't grow on hover.
+        case .off: Color.clear.frame(width: 0)
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            if let action = pr.primaryAction {
+                SplitIconMenuButton(symbol: action.symbol, label: action.label, menuLabel: "More actions", role: .accent) {
+                    act { perform(action) }
+                } menu: {
+                    AuthoredActionMenu(row: row, state: state, intents: intents, open: open, act: act)
+                }
+            }
+            if pr.stage != .merged {
+                IconButton(symbol: "bell.slash", label: "Mute until it needs you") { act { intents.mute(row) } }
+            }
+            // The violet button already opens it when there is nothing else to do.
+            if pr.primaryAction != .open {
+                IconButton(symbol: "arrow.up.right", label: "Open on GitHub", role: .secondary) { act(open) }
+            }
+        }
+        .fixedSize()
+        .onHover { actionsHovered = $0 }
+        .onDisappear { actionLabel.text = nil; actionsHovered = false }
+        .environment(\.actionLabel, actionLabel)
+    }
+
+    private func open() { openURL(pr.url) }
+
+    private func perform(_ action: AuthoredAction) {
+        AuthoredActionMenu.perform(action, row: row, intents: intents, open: open)
+    }
+
+    private func act(_ action: () -> Void) {
+        cards.rowClicked()
+        action()
+    }
+}
+
+/// The split button's menu on a PR of yours: each matching Fix my PR action alone, then Open and Copy link.
+struct AuthoredActionMenu: View {
+    let row: AuthoredRow
+    let state: NudgeState
+    let intents: NudgeIntents
+    let open: () -> Void
+    var act: (() -> Void) -> Void = { $0() }
+
+    var body: some View {
+        if row.pr.stage.fixStage != nil {
+            let fixes = row.pr.fixActions(in: state.settings.actions)
+            ForEach(fixes) { action in
+                Button { act { intents.runFix(row, action.id) } } label: { Label(action.name, systemImage: action.symbol) }
+            }
+            if fixes.isEmpty { Text("No Fix my PR actions yet") }
+            Divider()
+        }
+        Button { act(open) } label: { Label("Open on GitHub", systemImage: "arrow.up.right") }
+        Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(row.pr.url.absoluteString, forType: .string) } label: {
+            Label("Copy Link", systemImage: "link")
+        }
+    }
+
+    /// The stage's primary action through the intent it belongs to. Fix actions and writes are wired by later
+    /// phases; until then their intents do nothing.
+    @MainActor static func perform(_ action: AuthoredAction, row: AuthoredRow, intents: NudgeIntents, open: () -> Void) {
+        switch action {
+        case .fixChecks, .addressFeedback, .addressComments, .resolveConflicts: intents.runFix(row, nil)
+        case .requestReview: intents.requestReview(row)
+        case .nudgeReviewers: intents.nudgeReviewers(row)
+        case .merge: intents.merge(row, nil)
+        case .mergeWhenChecksPass: intents.enableAutoMerge(row)
+        case .open: open()
         }
     }
 }
