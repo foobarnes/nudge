@@ -110,10 +110,11 @@ public struct DiffStat: Hashable, Sendable {
 
 public struct SyncSnapshot: Sendable {
     public let prs: [WaitingPR]
+    /// Authored results before applying list or notification settings. May contain cached rows after a failure.
     public let authored: [AuthoredPR]
     public let reviewsAreComplete: Bool
     public let authoredIsComplete: Bool
-    /// IDs observed in a successful capped search, including drafts excluded from `authored`.
+    /// IDs returned by a successful capped search, before retaining any merged rows from the cache.
     let authoredCappedIDs: Set<String>?
     let authoredFetchedAt: Date
     public var isComplete: Bool { reviewsAreComplete && authoredIsComplete }

@@ -28,7 +28,7 @@ import Testing
         let transport = FakeTransport(handler)
         let clock = clock, updates = updates
         let engine = SyncEngine(tokens: tokens, client: GitHubClient(transport: transport, now: { clock.now }),
-                                now: { clock.now }, authoredOptions: { authored ? .init(includeDrafts: false) : nil },
+                                now: { clock.now }, trackAuthored: { authored },
                                 deliver: { updates.append($0) })
         return (engine, transport)
     }
@@ -111,7 +111,7 @@ import Testing
         }
         await engine.trigger(.launch)
         guard case let .synced(initial) = try #require(updates.all.last) else { Issue.record("no sync"); return }
-        #expect(initial.snapshot.authored.map(\.id) == ["PR_512", "PR_closed"])
+        #expect(initial.snapshot.authored.map(\.id) == ["PR_512", "PR_draft", "PR_closed"])
         disappeared.withLock { $0 = true }
         clock.advance(15)
         await engine.trigger(.timer)
@@ -188,7 +188,8 @@ import Testing
         #expect(await transport.count("AuthoredStates") == 0)
     }
 
-    @MainActor @Test func cappedPagesRemoveReadyBannerForObservedDraftWithDraftsExcluded() async throws {
+    @MainActor @Test(arguments: [false, true])
+    func cappedPagesRemoveReadyBannerForObservedDraftWithDraftsExcluded(muted: Bool) async throws {
         let stage = Mutex<String?>("inReview")
         let (engine, transport) = engine(authored: true) { op, vars, _ in
             switch op {
@@ -223,16 +224,27 @@ import Testing
         #expect(banner.title == "Ready to merge")
         #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == false)
 
+        if muted { controller.mute(try #require(controller.state.authoredNeedsYou.first)) }
         try await sync(nil)
         #expect(controller.state.authoredRows.isEmpty)
         #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == false)
+        try await sync("ready")
+        #expect(controller.state.authoredNeedsYou.isEmpty == muted)
+        #expect(posted.count == 1)
 
+        let pulse = controller.state.newAuthoredPulse
         try await sync("draft")
         #expect(controller.state.authoredRows.isEmpty)
         #expect(controller.state.authoredNeedsYou.isEmpty)
         #expect(posted.count == 1)
+        #expect(controller.state.newAuthoredPulse == pulse)
         #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == true)
-        #expect(await transport.count("Authored") == 16)
+
+        try await sync("ready")
+        #expect(controller.state.authoredNeedsYou.first?.pr.stage == .ready)
+        #expect(posted.map(\.title) == ["Ready to merge", "Ready to merge"])
+        #expect(controller.state.newAuthoredPulse == pulse + 1)
+        #expect(await transport.count("Authored") == 24)
         #expect(await transport.count("AuthoredStates") == 0)
     }
 

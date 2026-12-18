@@ -15,7 +15,8 @@ struct AuthoredNotificationPlanner {
     }
 
     private var entries: [String: Entry] = [:]
-    private var visibleIDs: Set<String> = []
+    // Keep stage history across capped omissions. Only rows in the latest successful snapshot can deliver updates.
+    private var snapshotIDs: Set<String> = []
     private var seeded = false
     private(set) var mutedStages: [String: Stage]
     private(set) var snoozes: [String: Date]
@@ -28,7 +29,7 @@ struct AuthoredNotificationPlanner {
     mutating func ingest(_ prs: [AuthoredPR], at now: Date, settings: NudgeSettings, calendar: Calendar,
                          isComplete: Bool = true) -> Plan {
         var next = isComplete ? [:] : entries
-        visibleIDs = Set(prs.map(\.id))
+        snapshotIDs = Set(prs.map(\.id))
         for pr in prs {
             let previous = entries[pr.id]
             var entry = previous ?? Entry(pr: pr, reminderFrom: now)
@@ -56,7 +57,7 @@ struct AuthoredNotificationPlanner {
         }
         entries = next
         mutedStages = mutedStages.filter { id, stage in
-            if !isComplete, !visibleIDs.contains(id) { return true }
+            if !isComplete, !snapshotIDs.contains(id) { return true }
             return entries[id]?.pr.stage == stage
         }
         seeded = true
@@ -90,7 +91,7 @@ struct AuthoredNotificationPlanner {
             || WorkTime.isWorking(at: now, config: settings.workHours, calendar: calendar)
         var plan = Plan()
         var updates: [Update] = []
-        for id in visibleIDs {
+        for id in snapshotIDs {
             guard var entry = entries[id] else { continue }
             defer { entries[id] = entry }
             let pr = entry.pr

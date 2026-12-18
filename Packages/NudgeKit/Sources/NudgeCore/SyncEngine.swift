@@ -20,10 +20,6 @@ enum SyncUpdate: Sendable {
 actor SyncEngine {
     enum Trigger: Sendable { case launch, timer, wake, manual }
 
-    struct AuthoredOptions: Equatable, Sendable {
-        let includeDrafts: Bool
-    }
-
     private struct AuthoredCache {
         let viewer: String
         var prs: [AuthoredPR] = []
@@ -43,7 +39,7 @@ actor SyncEngine {
     private let tokens: TokenProviding
     private let client: GitHubClient
     private let now: @Sendable () -> Date
-    private let authoredOptions: @Sendable () async -> AuthoredOptions?
+    private let trackAuthored: @Sendable () async -> Bool
     private let deliver: @Sendable (SyncUpdate) async -> Void
 
     private var inFlight = false
@@ -58,10 +54,10 @@ actor SyncEngine {
     private var loop: Task<Void, Never>?
 
     init(tokens: TokenProviding, client: GitHubClient, now: @escaping @Sendable () -> Date = { Date() },
-         authoredOptions: @escaping @Sendable () async -> AuthoredOptions? = { nil },
+         trackAuthored: @escaping @Sendable () async -> Bool = { false },
          deliver: @escaping @Sendable (SyncUpdate) async -> Void) {
         self.tokens = tokens; self.client = client; self.now = now; self.deliver = deliver
-        self.authoredOptions = authoredOptions
+        self.trackAuthored = trackAuthored
     }
 
     func start() {
@@ -150,15 +146,14 @@ actor SyncEngine {
         let waiting = try await client.fetchWaiting(token: token)
         let teams = try await teams(for: waiting.viewer, token: token)
         let prs = ReviewRequestResolver.resolve(nodes: waiting.nodes, viewer: waiting.viewer, teams: teams.teams)
-        guard let options = await authoredOptions() else {
+        guard await trackAuthored() else {
             authoredCache = nil
             return SyncResult(snapshot: SyncSnapshot(prs: prs, isComplete: waiting.isComplete, fetchedAt: startedAt),
                               viewer: waiting.viewer, orgs: teams.orgs, capped: waiting.capped, notice: waiting.sso)
         }
         let authored = await fetchAuthored(token: token, waiting: waiting, trigger: trigger)
-        let visible = authored.prs.filter { options.includeDrafts || !$0.isDraft }
         let snapshot = SyncSnapshot(prs: prs, isComplete: waiting.isComplete, fetchedAt: startedAt,
-                                    authored: visible, authoredIsComplete: authored.isComplete,
+                                    authored: authored.prs, authoredIsComplete: authored.isComplete,
                                     authoredCappedIDs: authored.cappedIDs,
                                     authoredFetchedAt: authored.fetchedAt ?? startedAt)
         return SyncResult(snapshot: snapshot, viewer: waiting.viewer, orgs: teams.orgs,

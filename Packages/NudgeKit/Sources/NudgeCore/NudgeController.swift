@@ -52,8 +52,8 @@ final class NudgeController: NudgeEngine {
             loadFixture(url)
         case let .github(tokens, client):
             guard engine == nil else { return }
-            let engine = SyncEngine(tokens: tokens, client: client, authoredOptions: { [weak self] in
-                await self?.authoredSyncOptions
+            let engine = SyncEngine(tokens: tokens, client: client, trackAuthored: { [weak self] in
+                await self?.state.settings.trackAuthored ?? false
             }) { [weak self] update in await self?.apply(update) }
             self.engine = engine
             Task { await engine.start() }
@@ -120,10 +120,12 @@ final class NudgeController: NudgeEngine {
     }
 
     func updateSettings(_ change: (inout NudgeSettings) -> Void) {
-        let previous = authoredSyncOptions
+        let wasTracking = state.settings.trackAuthored
+        let includedDrafts = state.settings.includeDrafts
         change(&state.settings)
         store.save(state.settings)
-        if previous != authoredSyncOptions {
+        if wasTracking != state.settings.trackAuthored
+            || (state.settings.trackAuthored && includedDrafts != state.settings.includeDrafts) {
             if !state.settings.trackAuthored {
                 authored = []
                 authoredNotifications = AuthoredNotificationPlanner(mutedStages: authoredNotifications.mutedStages,
@@ -133,7 +135,7 @@ final class NudgeController: NudgeEngine {
                 state.authoredIsComplete = true
                 state.authoredIsLoading = false
                 state.authoredCappedIDs = nil
-            } else if previous == nil {
+            } else if !wasTracking {
                 state.authoredIsComplete = false
                 state.authoredIsLoading = true
             }
@@ -145,11 +147,6 @@ final class NudgeController: NudgeEngine {
 
     func row(withID rowID: String) -> PRRow? {
         state.rows.first { $0.id == rowID } ?? state.snoozedRows.first { $0.id == rowID }
-    }
-
-    private var authoredSyncOptions: SyncEngine.AuthoredOptions? {
-        guard state.settings.trackAuthored else { return nil }
-        return SyncEngine.AuthoredOptions(includeDrafts: state.settings.includeDrafts)
     }
 
     // MARK: Sync results
@@ -230,7 +227,7 @@ final class NudgeController: NudgeEngine {
     private func applyFixture(_ fixture: FixtureLoader.Fixture) {
         let stamp = now()
         let authored = state.settings.trackAuthored ? fixture.authored.filter {
-            (state.settings.includeDrafts || !$0.isDraft) && ($0.mergedExpiry.map { $0 > stamp } ?? true)
+            $0.mergedExpiry.map { $0 > stamp } ?? true
         } : []
         let snapshot = SyncSnapshot(prs: fixture.reviews, isComplete: true, fetchedAt: stamp, authored: authored)
         apply(.synced(SyncResult(snapshot: snapshot, viewer: Self.fixtureViewer, orgs: [], capped: false, notice: nil)))
