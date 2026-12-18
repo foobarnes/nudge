@@ -3,7 +3,9 @@ import Foundation
 /// Renders user action templates. Shell kinds never put PR data into shell source: tokens become `${NUDGE_PR_*}`
 /// references and the values travel as single-quote-escaped `export` lines. URL kinds encode per component.
 enum ActionTemplate {
-    static let tokenNames = ["url", "title", "repo", "owner", "name", "number", "branch"]
+    private static let baseTokenNames = ["url", "title", "repo", "owner", "name", "number", "branch"]
+    static let authoredTokenNames = ["feedback", "failing"]
+    static let tokenNames = baseTokenNames + authoredTokenNames
 
     struct Token {
         let name: String
@@ -16,23 +18,33 @@ enum ActionTemplate {
          "number": String(pr.number), "branch": pr.headRef]
     }
 
+    static func values(_ pr: AuthoredPR) -> [String: String] {
+        ["url": pr.url.absoluteString, "title": pr.title, "repo": pr.repo, "owner": pr.owner, "name": pr.name,
+         "number": String(pr.number), "branch": pr.headRef,
+         "feedback": String((pr.actionFeedback ?? "").prefix(2_000)), "failing": pr.failingChecks.joined(separator: ", ")]
+    }
+
     static func quotedTokenError(_ name: String) -> ActionTemplateError {
         ActionTemplateError("Token {\(name)} is inside single quotes and would not expand")
     }
 
     // MARK: Shell
 
-    static func shellScript(_ template: String, _ pr: WaitingPR) throws -> String {
+    static func shellScript(_ template: String, _ values: [String: String]) throws -> String {
         let chars = Array(template)
         let tokens = scan(chars)
         if let quoted = tokens.first(where: \.singleQuoted) { throw quotedTokenError(quoted.name) }
         let body = substitute(chars, tokens) { "${NUDGE_PR_\($0.name.uppercased())}" }
-        let values = values(pr)
         var script = "emulate -R zsh\ntrap 'rm -f \"$0\"' EXIT\n"
-        for name in tokenNames {
+        for name in exportNames(tokens) {
             script += "export NUDGE_PR_\(name.uppercased())=\(singleQuoted(values[name] ?? ""))\n"
         }
         return script + body + (body.hasSuffix("\n") ? "" : "\n")
+    }
+
+    private static func exportNames(_ tokens: [Token]) -> [String] {
+        // Keep Start scripts unchanged unless a template explicitly uses one of the new tokens.
+        baseTokenNames + authoredTokenNames.filter { name in tokens.contains { $0.name == name } }
     }
 
     static func singleQuoted(_ value: String) -> String {
@@ -45,7 +57,7 @@ enum ActionTemplate {
     private static let pathAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
     private static let queryAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#?"))
 
-    static func url(_ template: String, _ pr: WaitingPR, allowedSchemes: [String]) throws -> URL {
+    static func url(_ template: String, _ values: [String: String], allowedSchemes: [String]) throws -> URL {
         let chars = Array(template)
         let tokens = scan(chars)
         let firstToken = tokens.first?.range.lowerBound ?? chars.count
@@ -65,7 +77,6 @@ enum ActionTemplate {
             authorityEnd = chars[(colon + 3)...].firstIndex(where: { "/?#".contains($0) }) ?? chars.count
             if firstToken < authorityEnd { throw ActionTemplateError("Tokens can't be in the URL host") }
         }
-        let values = values(pr)
         let rendered = substitute(chars, tokens) { token in
             let before = chars[authorityEnd..<token.range.lowerBound]
             let allowed = before.contains("?") || before.contains("#") ? queryAllowed : pathAllowed
@@ -138,9 +149,21 @@ enum ActionTemplate {
 }
 
 func _renderAction(_ action: ReviewAction, _ pr: WaitingPR, _ allowedSchemes: [String]) throws -> RenderedAction {
+    try renderWithValues(action, values: ActionTemplate.values(pr), allowedSchemes: allowedSchemes)
+}
+
+extension ActionRendering {
+    public static var authoredTokenNames: [String] { ActionTemplate.authoredTokenNames }
+
+    public static func render(_ action: ReviewAction, pr: AuthoredPR, allowedSchemes: [String]) throws -> RenderedAction {
+        try renderWithValues(action, values: ActionTemplate.values(pr), allowedSchemes: allowedSchemes)
+    }
+}
+
+private func renderWithValues(_ action: ReviewAction, values: [String: String], allowedSchemes: [String]) throws -> RenderedAction {
     switch action.kind {
-    case .terminal, .background: .shell(script: try ActionTemplate.shellScript(action.template, pr))
-    case .openURL: .url(try ActionTemplate.url(action.template, pr, allowedSchemes: allowedSchemes))
+    case .terminal, .background: .shell(script: try ActionTemplate.shellScript(action.template, values))
+    case .openURL: .url(try ActionTemplate.url(action.template, values, allowedSchemes: allowedSchemes))
     }
 }
 
@@ -152,7 +175,7 @@ func _actionProblems(_ template: String, _ kind: ReviewAction.Kind, _ allowedSch
             .map { ActionTemplate.quotedTokenError($0.name).message }
     case .openURL:
         do {
-            _ = try ActionTemplate.url(template, ActionTemplate.samplePR, allowedSchemes: allowedSchemes)
+            _ = try ActionTemplate.url(template, ActionTemplate.values(ActionTemplate.samplePR), allowedSchemes: allowedSchemes)
             return []
         } catch let error as ActionTemplateError {
             return [error.message]

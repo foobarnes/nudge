@@ -72,6 +72,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let checkCounts: CheckCounts
     public let commentCount: Int
     public let latestFeedback: String?
+    let actionFeedback: String?
     public let feedbackAuthor: String?
     /// Review attribution used by the stage's notification.
     public struct NotificationReview: Hashable, Sendable {
@@ -92,8 +93,9 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public init(prID: String, repo: String, title: String, headRef: String, baseRef: String, number: Int, url: URL,
                 createdAt: Date, stage: Stage, stageSince: Date? = nil, track: Track = Track(),
                 reviewers: [ReviewerState] = [], failingChecks: [String] = [], checkCounts: CheckCounts = CheckCounts(),
-                commentCount: Int = 0, latestFeedback: String? = nil, feedbackAuthor: String? = nil, labels: [String] = [],
-                diff: DiffStat? = nil, isDraft: Bool = false, autoMergeAllowed: Bool = false,
+                commentCount: Int = 0, latestFeedback: String? = nil, feedbackAuthor: String? = nil,
+                actionFeedback: String? = nil, labels: [String] = [], diff: DiffStat? = nil,
+                isDraft: Bool = false, autoMergeAllowed: Bool = false,
                 autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false,
                 notificationReview: NotificationReview? = nil) {
         self.prID = prID
@@ -111,7 +113,8 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.failingChecks = failingChecks
         self.checkCounts = checkCounts
         self.commentCount = commentCount
-        self.latestFeedback = latestFeedback
+        self.latestFeedback = latestFeedback?.split(whereSeparator: \.isNewline).first.map(String.init)
+        self.actionFeedback = actionFeedback ?? latestFeedback
         self.feedbackAuthor = feedbackAuthor
         self.notificationReview = notificationReview
         self.labels = labels

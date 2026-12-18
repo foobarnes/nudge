@@ -47,6 +47,7 @@ enum Scene: String, CaseIterable, Identifiable {
          dropdownAll, dropdownYourPRs, pillExpandedAll, pillExpandedYourPRs, settingsListYourPRs
     // Phase 4 Notifications gallery scenes.
     case settingsNotificationsYourPRs, settingsNotificationsYourPRsRules
+    case settingsActionsFix, settingsActionsFixNarrow
 
     var id: String { rawValue }
 
@@ -99,7 +100,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .updateSkip: CGSize(width: 520, height: 230)
         case .hoverCardPopover: CGSize(width: 500, height: 680)
         case .workTimePopover, .snoozeMenu: CGSize(width: 440, height: 360)
-        case .settingsListNarrow: CGSize(width: 808, height: 728)
+        case .settingsListNarrow, .settingsActionsFixNarrow: CGSize(width: 808, height: 728)
         case _ where isSettings: CGSize(width: 984, height: 728)
         default: CGSize(width: 420, height: 180)
         }
@@ -346,6 +347,8 @@ struct GalleryView: View {
             GalleryViews.authoredNotificationSettings(state: state, intents: intents,
                                                       rules: scene == .settingsNotificationsYourPRsRules)
                 .id(scene).padding(24)
+        case .settingsActionsFix, .settingsActionsFixNarrow:
+            SettingsRootView(state: state, intents: intents, initialTab: .actions).padding(24)
         case .settingsListNarrow:
             // The window's minimum width: the List preview moves above the settings.
             SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 760).padding(24)
@@ -475,6 +478,11 @@ struct GalleryView: View {
             s.settings.showFileCount = true
             s.settings.showDiffBar = true
             s.settings.tintUrgentRows = true
+        case .settingsActionsFix, .settingsActionsFixNarrow:
+            s = .sample(.mixed)
+            s.settings.trackAuthored = true
+            s.settings.actions = SampleRows.fixActions
+            s.settings.terminalApp = .ghostty
         case .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable, .settingsAboutFailed:
             s = .sample(.mixed)
             s.updates?.phase = switch scene {
