@@ -714,9 +714,9 @@ final class TrackingView: NSView {
     var onEnter: (() -> Void)?
     var onExit: (() -> Void)?
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
+    convenience init() {
+        self.init(frame: .zero)
+        // Register once; AppKit keeps the area in sync with the visible rect.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
