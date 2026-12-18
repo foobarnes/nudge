@@ -173,6 +173,7 @@ public enum SampleScenario: String, CaseIterable, Sendable {
 }
 
 public extension NudgeState {
+    /// Review-only state for the legacy gallery scenes. Authored scenes opt in separately.
     static func sample(_ scenario: SampleScenario = .mixed, now: Date = .now) -> NudgeState {
         let state = NudgeState()
         let rows = SampleRows.all(now: now)
@@ -183,6 +184,7 @@ public extension NudgeState {
             OrgSummary(login: "widgets-inc", isViewer: false, waitingCount: 1),
             OrgSummary(login: "octocat", isViewer: true, waitingCount: 0),
         ]
+        state.settings.trackAuthored = false
         state.settings.orgRules = ["acme": .notify, "widgets-inc": .notify, "octocat": .silent]
         state.settings.repoRules = ["acme/infra": .silent, "acme/docs": .hidden]
         state.settings.actions = SampleRows.actions

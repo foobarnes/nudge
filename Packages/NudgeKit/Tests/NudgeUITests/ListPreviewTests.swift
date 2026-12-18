@@ -9,8 +9,14 @@ struct PreviewCase: Sendable, CustomTestStringConvertible {
     let settings: NudgeSettings
     var testDescription: String { name }
 
-    init(_ name: String, _ change: (inout NudgeSettings) -> Void = { _ in }) {
+    static let reviewOnlySettings: NudgeSettings = {
         var settings = NudgeSettings()
+        settings.trackAuthored = false
+        return settings
+    }()
+
+    init(_ name: String, _ change: (inout NudgeSettings) -> Void = { _ in }) {
+        var settings = Self.reviewOnlySettings
         change(&settings)
         self.name = name
         self.settings = settings
@@ -150,20 +156,21 @@ struct ListPreviewTests {
         #expect(after != before, "\(name) changed nothing in the preview: \(after.write("tracked-\(name)"))")
         #expect(after == dropdownList(changed), "with \(name) changed the preview no longer matches the dropdown list")
         // With tracking off these settings must not reach a single pixel.
-        var untracked = NudgeSettings()
+        var untracked = PreviewCase.reviewOnlySettings
         change(&untracked)
-        #expect(preview(untracked) == preview(NudgeSettings()), "\(name) changed the list with Track your PRs off")
+        #expect(preview(untracked) == preview(PreviewCase.reviewOnlySettings), "\(name) changed the list with Track your PRs off")
     }
 
     /// Stale authored rows (tracking just turned off) never draw: the list is the review list alone.
     @Test func trackingOffDrawsNoAuthoredRows() {
         let state = NudgeState()
+        state.settings = PreviewCase.reviewOnlySettings
         state.rows = rows
         state.authoredRows = authored
         state.viewerLogin = SampleRows.viewer
         state.listFilter = .mine
         let stale = Snapshot.render(RowList(state: state, intents: NudgeIntents(), live: false), width: Self.width)
-        #expect(stale == dropdownList(NudgeSettings()))
+        #expect(stale == dropdownList(PreviewCase.reviewOnlySettings))
     }
 
     /// Fails for a List setting the preview can't show, such as one applied while building rows rather than drawing
@@ -171,13 +178,13 @@ struct ListPreviewTests {
     @Test(arguments: SettingsCoverage.previewed.keys.sorted())
     func eachPreviewedSettingChangesThePreview(_ name: String) throws {
         let change = try #require(SettingsCoverage.previewed[name])
-        var changed = NudgeSettings()
+        var changed = PreviewCase.reviewOnlySettings
         change(&changed)
-        let before = preview(NudgeSettings())
+        let before = preview(PreviewCase.reviewOnlySettings)
         let after = preview(changed)
         #expect(after != before, "\(name) changed nothing in the preview: \(after.write("setting-\(name)"))")
         #expect(after == dropdownList(changed), "with \(name) changed the preview no longer matches the dropdown list")
-        #expect(preview(NudgeSettings()) == before, "changing \(name) back didn't restore the default preview")
+        #expect(preview(PreviewCase.reviewOnlySettings) == before, "changing \(name) back didn't restore the review-only preview")
     }
 
     /// A grouping that put every sample in one group would show a single header and look like it did nothing.
@@ -189,22 +196,23 @@ struct ListPreviewTests {
 
     @Test(arguments: RowGrouping.allCases.filter { $0 != .none })
     func eachGroupingChangesThePreview(_ grouping: RowGrouping) {
-        var settings = NudgeSettings()
+        var settings = PreviewCase.reviewOnlySettings
         settings.groupBy = grouping
-        #expect(preview(settings) != preview(NudgeSettings()), "grouping by \(grouping) changed nothing")
+        #expect(preview(settings) != preview(PreviewCase.reviewOnlySettings), "grouping by \(grouping) changed nothing")
     }
 
     @Test(arguments: RowSort.allCases.filter { $0 != .longestWaiting })
     func eachSortChangesThePreview(_ sort: RowSort) {
-        var settings = NudgeSettings()
+        var settings = PreviewCase.reviewOnlySettings
         settings.sortBy = sort
-        #expect(preview(settings) != preview(NudgeSettings()), "sorting by \(sort) changed nothing")
+        #expect(preview(settings) != preview(PreviewCase.reviewOnlySettings), "sorting by \(sort) changed nothing")
     }
 
     /// The List tab passes `state.settings` straight in; a change there redraws the preview already on screen.
     @Test(arguments: RowSwitch.allCases)
     func followsSettingsChangesLive(_ s: RowSwitch) {
         let state = NudgeState()
+        state.settings = PreviewCase.reviewOnlySettings
         let host = Snapshot.Host(Follower(state: state, rows: rows), width: Self.width)
         let before = host.bitmap()
         state.settings[keyPath: s.key].toggle()

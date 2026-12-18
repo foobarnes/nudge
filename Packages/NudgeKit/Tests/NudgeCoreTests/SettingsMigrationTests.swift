@@ -11,7 +11,7 @@ import Testing
         #expect(settings.orgRules == ["acme": .silent])
         #expect(settings.actions.map(\.runOn) == [[.startReview], []])
         #expect(settings.actions.allSatisfy { $0.fixWhen == [.changes, .failing, .comments] })
-        #expect(!settings.trackAuthored)
+        #expect(settings.trackAuthored)
         #expect(!settings.includeDrafts)
         #expect(settings.listOpensOn == .all)
         #expect(settings.placeAuthored == .mixed)
@@ -40,6 +40,12 @@ import Testing
         #expect(reloaded == settings)
         #expect(reloaded.actions[0].runOn == [.fixMyPR])
         #expect(!String(decoding: encoded, as: UTF8.self).contains("runOnStart"))
+    }
+
+    @Test func preservesExplicitAuthoredTrackingOptOut() throws {
+        let data = Data(#"{"trackAuthored": false}"#.utf8)
+        let settings = try JSONDecoder().decode(NudgeSettings.self, from: data)
+        #expect(!settings.trackAuthored)
     }
 
     @Test func unknownChoicesKeepKnownSettings() throws {

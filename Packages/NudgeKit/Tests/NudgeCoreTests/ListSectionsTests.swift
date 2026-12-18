@@ -194,6 +194,7 @@ import Testing
 
     @MainActor @Test func trackingOffCountsAndListsOnlyReviewRequests() {
         let state = NudgeState()
+        state.settings.trackAuthored = false
         state.rows = reviews
         state.authoredRows = needsYou   // stale rows must not leak into a build with tracking off
         state.listFilter = .mine

@@ -38,6 +38,7 @@ import Testing
         let c = controller("authored-dev.json")
         var snapshot: SyncSnapshot?
         c.onSnapshot = { snapshot = $0 }
+        c.updateSettings { $0.trackAuthored = false }
         c.start()
         defer { c.stop() }
         #expect(c.state.rows.map(\.pr.number) == [4188, 4211, 930, 88])
