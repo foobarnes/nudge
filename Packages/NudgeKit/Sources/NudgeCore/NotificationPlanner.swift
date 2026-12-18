@@ -6,8 +6,9 @@ enum NotificationPlanner {
     /// New-request banners for a snapshot. A banner fires when a key is unseen and either the PR wasn't waiting in
     /// the previous complete snapshot or its event is newer than that snapshot. Otherwise the key changed within
     /// the same episode and its state migrates silently. The first complete snapshot only seeds.
+    /// Filtered requests still participate in episode tracking and retention, but never plan a banner.
     static func ingest(_ snapshot: SyncSnapshot, _ state: inout RequestState, settings: NudgeSettings,
-                       calendar: Calendar = .current) -> [PlannedNotification] {
+                       excluding filteredURLs: Set<URL> = [], calendar: Calendar = .current) -> [PlannedNotification] {
         guard state.seeded else {
             guard snapshot.reviewsAreComplete else { return [] }
             for pr in snapshot.prs {
@@ -26,7 +27,7 @@ enum NotificationPlanner {
                 continue
             }
             state.seen.insert(pr.requestKey)
-            if RuleResolver.level(pr, settings) == .notify { planned.append(banner(pr)) }
+            if !filteredURLs.contains(pr.url), RuleResolver.level(pr, settings) == .notify { planned.append(banner(pr)) }
         }
         if snapshot.reviewsAreComplete { state.recordComplete(snapshot) }
         return planned

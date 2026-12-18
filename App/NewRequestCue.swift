@@ -44,6 +44,7 @@ final class NewRequestCue {
         Task {
             // The banner chimes on its own when notifications may play sounds; don't double up.
             if await notifications.bannersPlaySound() { return }
+            if !state.settings.filters.isEmpty, !state.hasNewRows { return }
             play()
         }
     }

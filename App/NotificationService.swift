@@ -13,7 +13,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         case startReview = "START_REVIEW"
     }
 
-    static let reviewCategory = "REVIEW_REQUEST"
+    nonisolated static let reviewCategory = "REVIEW_REQUEST"
     nonisolated static let authoredCategory = "YOUR_PR"
     nonisolated private static let authoredSummaryCategory = "YOUR_PR_SUMMARY"
     nonisolated private static let rowKey = "rowID"
@@ -26,6 +26,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private var intents = NudgeIntents()
     private var reviewCleanup: Task<Void, Never>?
     private var authoredCleanup: Task<Void, Never>?
+    private var filteredReviewURLs: Set<URL> = []
 
     init(state: NudgeState) {
         self.state = state
@@ -97,23 +98,28 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     func reconcileReviewNotifications(with snapshot: SyncSnapshot) {
         reviewCleanup?.cancel()
         reviewCleanup = nil
-        guard snapshot.reviewsAreComplete else { return }
+        let filtered = snapshot.filteredReviewURLs
+        filteredReviewURLs = filtered
+        guard snapshot.reviewsAreComplete || !filtered.isEmpty else { return }
 
-        let waiting = Set(snapshot.prs.map { $0.url.absoluteString })
+        let waiting = Set(snapshot.prs.map(\.url))
+        let remove: (UNNotificationRequest) -> Bool = { request in
+            guard let url = Self.reviewURL(request) else { return false }
+            return filtered.contains(url) || (snapshot.reviewsAreComplete && !waiting.contains(url))
+        }
         reviewCleanup = Task {
+            if !filtered.isEmpty {
+                let pending = await center.pendingNotificationRequests()
+                guard !Task.isCancelled else { return }
+                let ids = pending.filter { request in
+                    Self.reviewURL(request).map(filtered.contains) ?? false
+                }.map(\.identifier)
+                if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+            }
             let delivered = await center.deliveredNotifications()
             guard !Task.isCancelled else { return }
-
-            let ids = delivered.compactMap { notification -> String? in
-                let content = notification.request.content
-                guard content.categoryIdentifier == Self.reviewCategory,
-                      let url = content.userInfo[Self.urlKey] as? String,
-                      !waiting.contains(url) else { return nil }
-                return notification.request.identifier
-            }
-            if !ids.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: ids)
-            }
+            let ids = delivered.map(\.request).filter(remove).map(\.identifier)
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
         }
     }
 
@@ -121,15 +127,21 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         authoredCleanup?.cancel()
         guard let reconciliation else { return }
         authoredCleanup = Task {
+            if reconciliation.hasFilterMatches {
+                let pending = await center.pendingNotificationRequests()
+                guard !Task.isCancelled else { return }
+                let matches = pending.filter { request in
+                    Self.isAuthoredCategory(request.content.categoryIdentifier)
+                        && reconciliation.matchesFilter(targets: Self.authoredTargets(request.content.userInfo))
+                }.map(\.identifier)
+                if !matches.isEmpty { center.removePendingNotificationRequests(withIdentifiers: matches) }
+            }
             let delivered = await center.deliveredNotifications()
             guard !Task.isCancelled else { return }
-            let obsolete = delivered.compactMap { notification -> String? in
-                let content = notification.request.content
-                guard Self.isAuthoredCategory(content.categoryIdentifier),
-                      reconciliation.shouldRemove(targets: Self.authoredTargets(content.userInfo))
-                else { return nil }
-                return notification.request.identifier
-            }
+            let obsolete = delivered.map(\.request).filter { request in
+                Self.isAuthoredCategory(request.content.categoryIdentifier)
+                    && reconciliation.shouldRemove(targets: Self.authoredTargets(request.content.userInfo))
+            }.map(\.identifier)
             if !obsolete.isEmpty { center.removeDeliveredNotifications(withIdentifiers: obsolete) }
         }
     }
@@ -158,7 +170,22 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        if let url = Self.reviewURL(notification.request), await isFilteredReview(url) { return [] }
+        let content = notification.request.content
+        if Self.isAuthoredCategory(content.categoryIdentifier),
+           await isFilteredAuthored(Self.authoredTargets(content.userInfo)) { return [] }
+        return [.banner, .list, .sound]
+    }
+
+    private func isFilteredReview(_ url: URL) -> Bool { filteredReviewURLs.contains(url) }
+
+    private func isFilteredAuthored(_ targets: [String: Stage]) -> Bool {
+        AuthoredBanner.reconciliation(in: state)?.matchesFilter(targets: targets) == true
+    }
+
+    nonisolated private static func reviewURL(_ request: UNNotificationRequest) -> URL? {
+        guard request.content.categoryIdentifier == reviewCategory else { return nil }
+        return (request.content.userInfo[urlKey] as? String).flatMap(URL.init(string:))
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

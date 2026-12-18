@@ -9,7 +9,7 @@ struct ListSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SettingsHeader(title: "List", subtitle: "How requests and your PRs are ordered, and what each row shows.")
+                SettingsHeader(title: "List", subtitle: "How requests and your PRs are ordered, what each row shows, and what stays out.")
                 // Beside the settings when the window is wide enough for both; above them otherwise.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 16) {
@@ -67,6 +67,7 @@ struct ListSettingsView: View {
             }
 
             yourPullRequests
+            ListFiltersCard(filters: intents.setting(\.filters, from: state))
         }
         // Beside the preview the column is measured wider than it is laid out; without this its longest notes
         // lose their last line to make up the difference.

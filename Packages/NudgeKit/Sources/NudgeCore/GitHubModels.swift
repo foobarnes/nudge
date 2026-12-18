@@ -73,6 +73,9 @@ extension PullRequestDiff {
     }
 }
 
+struct LabelNode: Decodable, Sendable { let name: String }
+struct NodeConnection<Node: Decodable & Sendable>: Decodable, Sendable { let nodes: [Node?] }
+
 struct PRNode: Decodable, Sendable, PullRequestDiff {
     struct Repository: Decodable, Sendable { let nameWithOwner: String }
     struct Timeline: Decodable, Sendable { let nodes: [TimelineItem?] }
@@ -96,6 +99,8 @@ struct PRNode: Decodable, Sendable, PullRequestDiff {
     let url: URL
     let isDraft: Bool
     let headRefName: String
+    let baseRefName: String?
+    let labels: NodeConnection<LabelNode>?
     /// Optional so a response or fixture without them still decodes; the row then shows no diff stats.
     let additions: Int?
     let deletions: Int?
@@ -188,9 +193,6 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
         let viewerDefaultMergeMethod: String?
     }
 
-    struct Label: Decodable, Sendable { let name: String }
-    struct Connection<Node: Decodable & Sendable>: Decodable, Sendable { let nodes: [Node?] }
-
     struct ReviewerRequest: Decodable, Sendable {
         struct Target: Decodable, Sendable {
             let __typename: String
@@ -259,16 +261,16 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
     let deletions: Int?
     let changedFiles: Int?
     let repository: Repository
-    let labels: Connection<Label>?
+    let labels: NodeConnection<LabelNode>?
     let reviewDecision: String?
     let mergeable: String
     let mergeStateStatus: String
     let state: String?
     let mergedAt: Date?
     let autoMergeRequest: AutoMergeRequest?
-    let reviewRequests: Connection<ReviewerRequest>?
-    let latestReviews: Connection<Review>?
-    let commits: Connection<CommitNode>?
+    let reviewRequests: NodeConnection<ReviewerRequest>?
+    let latestReviews: NodeConnection<Review>?
+    let commits: NodeConnection<CommitNode>?
 }
 
 struct AuthoredData: Decodable, Sendable {

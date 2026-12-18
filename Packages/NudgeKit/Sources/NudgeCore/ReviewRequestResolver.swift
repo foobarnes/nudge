@@ -69,6 +69,6 @@ enum ReviewRequestResolver {
             otherTeams: teamTargets.filter { $0 != via }, requestedBy: event?.actor,
             requestKey: event?.id ?? "\(node.id)#\(identity(via))#unknown",
             requestedAt: event?.createdAt, waitingSince: waitingSince,
-            diff: node.diff)
+            diff: node.diff, baseRef: node.baseRefName, labels: node.labels?.nodes.compactMap { $0?.name } ?? [])
     }
 }

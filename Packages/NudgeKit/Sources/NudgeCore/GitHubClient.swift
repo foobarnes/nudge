@@ -249,8 +249,9 @@ struct GitHubClient: Sendable {
         issueCount
         pageInfo { hasNextPage endCursor }
         nodes { ... on PullRequest {
-          id number title url isDraft headRefName additions deletions changedFiles author { __typename login }
+          id number title url isDraft headRefName baseRefName additions deletions changedFiles author { __typename login }
           repository { nameWithOwner }
+          labels(first: 10) { nodes { name } }
           reviewRequests(first: 100) { pageInfo { hasNextPage endCursor } nodes { requestedReviewer {
             __typename ... on User { login } ... on Team { slug organization { login } } } } }
           timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT]) { nodes {

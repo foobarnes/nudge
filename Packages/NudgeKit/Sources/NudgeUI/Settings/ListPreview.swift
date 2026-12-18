@@ -29,8 +29,10 @@ struct ListPreview: View {
     static func state(settings: NudgeSettings, rows: [PRRow], authored: [AuthoredRow]) -> NudgeState {
         let state = NudgeState()
         state.settings = settings
-        state.rows = rows
-        state.authoredRows = settings.trackAuthored ? authored : []
+        state.rows = rows.filter { row in !settings.filters.contains { $0.matches(row.pr) } }
+        state.authoredRows = settings.trackAuthored ? authored.filter { row in
+            !settings.filters.contains { $0.matches(row.pr, viewer: SampleRows.viewer) }
+        } : []
         state.viewerLogin = SampleRows.viewer
         return state
     }
