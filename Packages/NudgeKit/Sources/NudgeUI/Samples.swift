@@ -92,17 +92,26 @@ public enum SampleRows {
         ]
     }
 
+    /// Approved and waiting on checks, with no usable implicit method.
+    public static func autoMergeMethodChoice(now: Date) -> AuthoredRow {
+        authoredRow(now: now, repo: "acme/infra", number: 97, title: "Speed up the CI cache", head: "ci-cache",
+                    days: 1, stageAge: 360, stage: .runningApproved, track: Track(checks: .running, reviews: .approved),
+                    reviewers: [ReviewerState(login: "dana", verdict: .approved)], counts: CheckCounts(total: 12, running: 3),
+                    defaultMergeMethod: "MERGE", mergeMethods: [.squash, .rebase])
+    }
+
     private static func authoredRow(now: Date, repo: String, number: Int, title: String, head: String, days: Double,
                                     stageAge: TimeInterval, stage: Stage, track: Track, reviewers: [ReviewerState] = [],
                                     counts: CheckCounts = CheckCounts(), failing: [String] = [], comments: Int = 0,
-                                    feedback: String? = nil, feedbackAuthor: String? = nil, diff: DiffStat? = nil) -> AuthoredRow {
+                                    feedback: String? = nil, feedbackAuthor: String? = nil, diff: DiffStat? = nil,
+                                    defaultMergeMethod: String = "SQUASH", mergeMethods: [MergeMethod]? = nil) -> AuthoredRow {
         AuthoredRow(pr: AuthoredPR(
             prID: "PR_authored_sample_\(number)", repo: repo, title: title, headRef: head, baseRef: "main", number: number,
             url: URL(string: "https://github.com/\(repo)/pull/\(number)")!, createdAt: now.addingTimeInterval(-days * 86_400),
             stage: stage, stageSince: now.addingTimeInterval(-stageAge), track: track, reviewers: reviewers,
             failingChecks: failing, checkCounts: counts, commentCount: comments, latestFeedback: feedback,
             feedbackAuthor: feedbackAuthor, diff: diff, autoMergeAllowed: stage == .runningApproved || stage == .ready,
-            defaultMergeMethod: "SQUASH"))
+            defaultMergeMethod: defaultMergeMethod, mergeMethods: mergeMethods))
     }
 
     /// A two-line title for the hover card.
@@ -231,6 +240,15 @@ public extension View {
 
 /// Phase 2's views for the gallery: the authored row, its hover card, and the stage language sheet.
 public enum AuthoredGalleryViews {
+    /// Displays the production menu contents inline so gallery captures don't depend on opening a system menu.
+    @MainActor public static func rowActionMenu(_ row: AuthoredRow, state: NudgeState, intents: NudgeIntents) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AuthoredActionMenu(row: row, state: state, intents: intents, open: {})
+        }
+        .buttonStyle(.plain)
+        .padding(12)
+    }
+
     @MainActor public static func row(_ row: AuthoredRow, state: NudgeState, intents: NudgeIntents, revealed: Bool,
                                       showsAvatar: Bool = true) -> some View {
         AuthoredRowView(row: row, state: state, intents: intents, showsAvatar: showsAvatar, isActive: revealed)

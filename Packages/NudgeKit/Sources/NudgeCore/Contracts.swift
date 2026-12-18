@@ -552,7 +552,7 @@ public struct NudgeIntents {
     public var runFix: @MainActor (AuthoredRow, ReviewAction.ID?) -> Void = { _, _ in }
     public var merge: @MainActor (AuthoredRow, String?) -> Void = { _, _ in }
     public var mergeFromBanner: @MainActor (AuthoredRow, AuthoredBanner.Merge) -> Void = { _, _ in }
-    public var enableAutoMerge: @MainActor (AuthoredRow) -> Void = { _ in }
+    public var enableAutoMerge: @MainActor (AuthoredRow, MergeMethod?) -> Void = { _, _ in }
     public var requestReview: @MainActor (AuthoredRow) -> Void = { _ in }
     public var nudgeReviewers: @MainActor (AuthoredRow) -> Void = { _ in }
     public var setChecksForUpdatesAutomatically: @MainActor (Bool) -> Void = { _ in }

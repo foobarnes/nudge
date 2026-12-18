@@ -80,12 +80,32 @@ import Testing
         intents.requestReview = { _ in calls.append("requestReview") }
         intents.nudgeReviewers = { _ in calls.append("nudgeReviewers") }
         intents.merge = { _, method in calls.append("merge \(method ?? "default")") }
-        intents.enableAutoMerge = { _ in calls.append("enableAutoMerge") }
+        intents.enableAutoMerge = { _, method in calls.append("enableAutoMerge \(method?.rawValue ?? "default")") }
         let row = AuthoredRow(pr: try #require(samples[.ready]))
         for action in [AuthoredAction.fixChecks, .requestReview, .nudgeReviewers, .merge, .mergeWhenChecksPass, .open] {
             AuthoredActionMenu.perform(action, row: row, intents: intents) { calls.append("open") }
         }
-        #expect(calls == ["runFix all", "requestReview", "nudgeReviewers", "merge default", "enableAutoMerge", "open"])
+        #expect(calls == ["runFix all", "requestReview", "nudgeReviewers", "merge default", "enableAutoMerge default", "open"])
+    }
+
+    @Test func runningMenuOffersAndRoutesAllowedAutoMergeMethods() {
+        let row = SampleRows.autoMergeMethodChoice(now: now)
+        #expect(row.pr.selectedMergeMethod == nil)
+        let methods = AuthoredActionMenu.alternativeMethods(for: row.pr)
+        #expect(methods == [.squash, .rebase])
+        var calls: [MergeMethod?] = []
+        var intents = NudgeIntents()
+        intents.merge = { _, _ in Issue.record("An auto-merge method must not merge immediately") }
+        intents.enableAutoMerge = { target, method in
+            #expect(target.id == row.id)
+            calls.append(method)
+        }
+        for method in methods {
+            AuthoredActionMenu.perform(.mergeWhenChecksPass, row: row, intents: intents, method: method) {
+                Issue.record("An auto-merge method must not open GitHub")
+            }
+        }
+        #expect(calls == [.squash, .rebase])
     }
 
     @Test func menuListsOnlyFixActionsForThisStage() throws {

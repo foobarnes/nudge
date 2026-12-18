@@ -52,7 +52,7 @@ enum Scene: String, CaseIterable, Identifiable {
     case pillTwin, pillStacked, pillStackedBottom, pillYoursOnly, pillYoursReady, pillYoursNew, pillYoursHover,
          pillTwinOffHours, pillYoursAllClear, pillYoursReplay, settingsGeneralYourPRs
     case settingsListFilters
-    case rowAuthoredMerging, settingsNotificationsYourPRsMerge
+    case rowAuthoredMerging, rowAuthoredAutoMergeMethods, settingsNotificationsYourPRsMerge
 
     var id: String { rawValue }
 
@@ -60,7 +60,7 @@ enum Scene: String, CaseIterable, Identifiable {
         switch self {
         case .rowAuthoredRest, .rowAuthoredHovered, .rowAuthoredDetail, .rowAuthoredActions, .stageLanguage,
              .hoverCardAuthored, .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
-             .settingsListYourPRs, .settingsListFilters, .rowAuthoredMerging: true
+             .settingsListYourPRs, .settingsListFilters, .rowAuthoredMerging, .rowAuthoredAutoMergeMethods: true
         default: false
         }
     }
@@ -90,6 +90,7 @@ enum Scene: String, CaseIterable, Identifiable {
         case .rowAuthoredDetail: CGSize(width: 500, height: 330)
         case .rowAuthoredActions: CGSize(width: 500, height: 520)
         case .rowAuthoredMerging: CGSize(width: 500, height: 260)
+        case .rowAuthoredAutoMergeMethods: CGSize(width: 500, height: 300)
         case .stageLanguage: CGSize(width: 700, height: 540)
         case .hoverCardAuthored: CGSize(width: 460, height: 330)
         case .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody: CGSize(width: 460, height: 490)
@@ -307,6 +308,14 @@ struct GalleryView: View {
                     AuthoredGalleryViews.row(samples[index], state: state, intents: intents, revealed: true)
                 }
             }
+        case .rowAuthoredAutoMergeMethods:
+            let row = SampleRows.autoMergeMethodChoice(now: .now)
+            VStack(alignment: .trailing, spacing: 6) {
+                glassPanel { AuthoredGalleryViews.row(row, state: state, intents: intents, revealed: true) }
+                glassCard { AuthoredGalleryViews.rowActionMenu(row, state: state, intents: intents) }
+                    .fixedSize()
+            }
+            .padding(24)
         case .rowAuthoredMerging:
             let ready = samples[2]
             let merging = Self.authoredState()

@@ -316,6 +316,42 @@ import Testing
         #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).isEmpty)
     }
 
+    @MainActor @Test func explicitAutoMergeMethodWorksWithoutAViewerChoice() async throws {
+        let running = AuthoredPR(prID: pr.id, repo: pr.repo, title: pr.title, headRef: pr.headRef, baseRef: pr.baseRef,
+                                 number: pr.number, url: pr.url, createdAt: pr.createdAt, stage: .runningApproved,
+                                 autoMergeAllowed: true, defaultMergeMethod: "MERGE", mergeMethods: [.squash, .rebase],
+                                 headOID: pr.headOID)
+        let id = running.id
+        let transport = FakeTransport { operation, _, _ in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            return .data(["enablePullRequestAutoMerge": ["pullRequest": ["id": id,
+                        "autoMergeRequest": ["enabledAt": "2026-12-18T12:00:00Z"]]]])
+        }
+        let (controller, store) = controller(transport: transport, prs: [running])
+        store.confirmWrite(.autoMerge, login: "octocat", repo: running.repo)
+        let row = AuthoredRow(pr: running)
+        let unavailable = await controller.writeAuthored(.autoMerge, row: row, method: nil) { _ in
+            Issue.record("An unknown implicit method must not reach confirmation")
+            return nil
+        }
+        #expect(unavailable?.message == "This merge method is unavailable.")
+        #expect(await transport.mutationBodies.isEmpty)
+
+        var confirmations = 0
+        let result = await controller.writeAuthored(.autoMerge, row: row, method: .rebase) { confirmation in
+            confirmations += 1
+            #expect(confirmation.title == "Merge #1 with rebase when checks pass?")
+            return []
+        }
+        #expect(result == nil)
+        #expect(confirmations == 1)
+        #expect(await transport.count("EnablePullRequestAutoMerge") == 1)
+        #expect(await transport.count("MergePullRequest") == 0)
+        let variables = try await input(from: transport)
+        #expect(variables["mergeMethod"] as? String == "REBASE")
+        #expect(variables["expectedHeadOid"] as? String == running.headOID)
+    }
+
     @MainActor @Test func autoMergeCanRecoverFromFailureButDoesNotRepeatAfterSuccess() async {
         var running = pr
         running.stage = .runningApproved
