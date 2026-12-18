@@ -28,7 +28,8 @@ different worktrees can run and test at the same time without quitting or reconf
   the menu bar (long ones truncate there; the right-click menu shows it whole) and in the item's accessibility label.
   Without `LABEL`, `make run` asks for one only when stdin is a terminal, so a background run never waits on it.
 - Only use `make stop-all` when the user asks; it quits other agents' runs too.
-- A new instance starts with default settings and asks once for notification permission.
+- Debug builds skip macOS notifications by default. For real banner QA, pass `ARGS="-NudgeNotifications YES"`
+  to `make run`; macOS may ask for permission once per instance.
 
 ## Dev build vs. installed release
 

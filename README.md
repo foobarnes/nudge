@@ -66,6 +66,10 @@ Debug builds are a separate app, "Nudge Dev" (bundle ID `io.github.foobarnes.nud
 worktree name or `LABEL` in the menu bar), so they run beside your installed Nudge, and beside each other, without
 sharing settings or a login item. Install Nudge itself only from releases.
 
+Debug builds skip macOS notifications by default so routine runs don't ask for permission in each worktree.
+To test real banners and actions, use `make run ARGS="-NudgeNotifications YES"` for that run. This won't remove
+existing entries from System Settings or macOS app listings.
+
 The design spec lives in [`docs/specs/`](docs/specs/). Every merge to `main` ships a signed, notarized release with generated notes, and PR titles must be [Conventional Commits](https://www.conventionalcommits.org). See [docs/releasing.md](docs/releasing.md).
 
 README images are rendered by [`.github/assets/render.swift`](.github/assets/render.swift).
