@@ -243,7 +243,7 @@ public enum AuthoredGalleryViews {
     /// Displays the production menu contents inline so gallery captures don't depend on opening a system menu.
     @MainActor public static func rowActionMenu(_ row: AuthoredRow, state: NudgeState, intents: NudgeIntents) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            AuthoredActionMenu(row: row, state: state, intents: intents, open: {})
+            AuthoredActionMenu(row: row, state: state, intents: intents, open: {}, customSnooze: {})
         }
         .buttonStyle(.plain)
         .padding(12)

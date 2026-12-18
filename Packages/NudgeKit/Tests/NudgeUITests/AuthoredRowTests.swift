@@ -115,9 +115,13 @@ import Testing
             ReviewAction(name: "Fix any", symbol: "play", kind: .terminal, template: "c", runOn: [.startReview, .fixMyPR],
                          fixWhen: [.failing, .changes, .comments, .conflict]),
         ]
-        #expect(try #require(samples[.failing]).fixActions(in: actions).map(\.name) == ["Fix failing", "Fix any"])
-        #expect(try #require(samples[.conflict]).fixActions(in: actions).map(\.name) == ["Fix any"])
-        #expect(try #require(samples[.ready]).fixActions(in: actions).isEmpty)
+        let state = NudgeState()
+        state.settings.actions = actions
+        for (stage, expected) in [(Stage.failing, ["Fix failing", "Fix any"]), (.conflict, ["Fix any"]), (.ready, [])] {
+            let row = AuthoredRow(pr: try #require(samples[stage]))
+            let items = AuthoredFixActionItems(row: row, state: state, intents: NudgeIntents())
+            #expect(items.actions.map(\.name) == expected)
+        }
     }
 
     @Test func hoverCardLines() throws {
