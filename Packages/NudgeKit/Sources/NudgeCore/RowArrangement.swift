@@ -216,8 +216,11 @@ extension NudgeState {
 
     public var showsReviewLane: Bool { effectiveListFilter != .mine }
 
-    public func acknowledgeVisibleReviewRows() {
+    public var showsAuthoredLane: Bool { effectiveListFilter != .review }
+
+    public func acknowledgeVisibleRows() {
         if showsReviewLane { acknowledgeNewRows() }
+        if showsAuthoredLane { acknowledgeNewAuthoredRows() }
     }
 
     /// The list as shown, under the filter, Place your PRs, Sort by and Group by.

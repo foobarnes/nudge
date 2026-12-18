@@ -210,13 +210,9 @@ final class PillController: NSObject, NSWindowDelegate {
             self.dismissed = false                                         // so does a new request
             self.updateVisibility()
         }
-        observeChanges({ [state] in state.effectiveListFilter }) { [weak self] filter in
-            guard self?.cardOpen == true, filter != .review else { return }
-            self?.state.newAuthoredIDs = []
-        }
         observeChanges({ [state] in state.newAuthoredPulse }) { [weak self] _ in
             guard let self, state.settings.trackAuthored,
-                  state.authoredNeedsYou.contains(where: { state.newAuthoredIDs.contains($0.id) }) else { return }
+                  state.authoredNeedsYou.contains(where: { self.state.newAuthoredIDs.contains($0.id) }) else { return }
             if dismissed { undismiss() }
             wake()
         }
@@ -257,6 +253,7 @@ final class PillController: NSObject, NSWindowDelegate {
 
     /// Shown now, or would be shown if it weren't dismissed.
     var isShown: Bool { panel.isVisible }
+    var isListShown: Bool { isShown && cardOpen }
     var wouldShow: Bool {
         switch visibility?.mode {
         case .widgetAlways: true
@@ -472,8 +469,7 @@ final class PillController: NSObject, NSWindowDelegate {
                 if state.settings.trackAuthored { state.listFilter = fromAuthored ? .mine : .all }
                 else { state.listOpened() }
             }
-            state.acknowledgeVisibleReviewRows()
-            if state.settings.trackAuthored, state.effectiveListFilter != .review { state.newAuthoredIDs = [] }
+            state.acknowledgeVisibleRows()
         } else {
             accessibilityHold = false
             endHoverHandoff()

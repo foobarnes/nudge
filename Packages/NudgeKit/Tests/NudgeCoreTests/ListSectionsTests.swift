@@ -157,28 +157,39 @@ import Testing
         #expect(state.listFilter == .review)
     }
 
-    @MainActor @Test func onlyTheVisibleReviewLaneAcknowledgesReviewRequests() {
+    @MainActor @Test func openingAndSwitchingFiltersAcknowledgesVisibleLanes() {
         let state = NudgeState()
         state.settings.trackAuthored = true
         state.settings.listOpensOn = .mine
-        state.rows = reviews
-        let id = reviews[0].id
-        state.newRowIDs = [id]
+        let reviewID = reviews[0].id
+        let authoredID = needsYou[0].id
+        state.newRowIDs = [reviewID]
+        state.newAuthoredIDs = [authoredID]
 
         state.listOpened()
-        #expect(!state.showsReviewLane)
-        state.acknowledgeVisibleReviewRows()
-        #expect(state.newRowIDs == [id])
+        state.acknowledgeVisibleRows()
+        #expect(state.newRowIDs == [reviewID])
+        #expect(state.newAuthoredIDs.isEmpty)
 
-        state.listFilter = .all
-        state.acknowledgeVisibleReviewRows()
+        state.newAuthoredIDs = [authoredID]
+        state.listFilter = .review
+        state.acknowledgeVisibleRows()
         #expect(state.newRowIDs.isEmpty)
+        #expect(state.newAuthoredIDs == [authoredID])
+
+        state.newRowIDs = [reviewID]
+        state.listFilter = .all
+        state.acknowledgeVisibleRows()
+        #expect(state.newRowIDs.isEmpty)
+        #expect(state.newAuthoredIDs.isEmpty)
 
         state.listFilter = .mine
         state.settings.trackAuthored = false
-        state.newRowIDs = [id]
-        state.acknowledgeVisibleReviewRows()
+        state.newRowIDs = [reviewID]
+        state.newAuthoredIDs = [authoredID]
+        state.acknowledgeVisibleRows()
         #expect(state.newRowIDs.isEmpty)
+        #expect(state.newAuthoredIDs == [authoredID])
     }
 
     @MainActor @Test func trackingOffCountsAndListsOnlyReviewRequests() {
