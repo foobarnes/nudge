@@ -58,7 +58,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         self.engine = engine
         self.intents = intents
         observeChanges({ [state] in
-            Self.authoredStages(in: state)
+            AuthoredBanner.reconciliation(in: state)
         }) { [weak self] in self?.reconcileAuthoredNotifications(with: $0) }
     }
 
@@ -117,22 +117,16 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private static func authoredStages(in state: NudgeState) -> [String: Stage]? {
-        guard state.settings.trackAuthored else { return [:] }
-        guard state.authoredIsComplete, state.viewerLogin != nil else { return nil }
-        return AuthoredBanner.stages(in: state.authoredRows)
-    }
-
-    private func reconcileAuthoredNotifications(with stages: [String: Stage]?) {
+    private func reconcileAuthoredNotifications(with reconciliation: AuthoredBanner.Reconciliation?) {
         authoredCleanup?.cancel()
-        guard let stages else { return }
+        guard let reconciliation else { return }
         authoredCleanup = Task {
             let delivered = await center.deliveredNotifications()
             guard !Task.isCancelled else { return }
             let obsolete = delivered.compactMap { notification -> String? in
                 let content = notification.request.content
                 guard Self.isAuthoredCategory(content.categoryIdentifier),
-                      !AuthoredBanner.isCurrent(targets: Self.authoredTargets(content.userInfo), stages: stages)
+                      reconciliation.shouldRemove(targets: Self.authoredTargets(content.userInfo))
                 else { return nil }
                 return notification.request.identifier
             }

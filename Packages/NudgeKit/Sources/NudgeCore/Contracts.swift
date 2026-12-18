@@ -457,6 +457,8 @@ public final class NudgeState {
     public var authoredIsComplete = true
     public internal(set) var authoredIsLoading = false
     public internal(set) var hasHiddenAuthoredRows = false
+    // Successful capped pages can validate observed PRs, but say nothing about unobserved PRs.
+    var authoredCappedIDs: Set<String>?
     public var newAuthoredIDs: Set<String> = []
     /// Incremented once per authored plan with a visual cue, even if the same PR changes twice.
     public var newAuthoredPulse = 0

@@ -132,6 +132,7 @@ final class NudgeController: NudgeEngine {
                 state.newAuthoredIDs = []
                 state.authoredIsComplete = true
                 state.authoredIsLoading = false
+                state.authoredCappedIDs = nil
             } else if previous == nil {
                 state.authoredIsComplete = false
                 state.authoredIsLoading = true
@@ -162,6 +163,7 @@ final class NudgeController: NudgeEngine {
                 authored = result.snapshot.authored
                 state.authoredIsComplete = result.snapshot.authoredIsComplete
                 state.authoredIsLoading = false
+                state.authoredCappedIDs = result.snapshot.authoredIsSuccessfullyCapped ? Set(authored.map(\.id)) : nil
                 authoredPagesSucceeded = result.snapshot.authoredIsComplete || result.snapshot.authoredIsSuccessfullyCapped
             }
             viewerOrgs = result.orgs
@@ -188,6 +190,7 @@ final class NudgeController: NudgeEngine {
             authoredPagesSucceeded = false
             state.authoredIsComplete = !state.settings.trackAuthored
             state.authoredIsLoading = false
+            state.authoredCappedIDs = nil
             state.status = .stale(lastSync: lastSync, problem: error.problem)
             if error == .notLoggedIn, !problemNotified {
                 problemNotified = true

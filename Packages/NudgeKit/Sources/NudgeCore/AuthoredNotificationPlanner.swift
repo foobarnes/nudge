@@ -234,12 +234,24 @@ public enum AuthoredBanner {
         }
     }
 
-    public static func stages(in rows: [AuthoredRow]) -> [String: Stage] {
-        Dictionary(rows.filter(eligible).map { ($0.id, $0.pr.stage) }, uniquingKeysWith: { first, _ in first })
+    public struct Reconciliation: Equatable {
+        let stages: [String: Stage]
+        var observedIDs: Set<String>?
+
+        public func shouldRemove(targets: [String: Stage]) -> Bool {
+            targets.isEmpty || targets.contains { id, stage in
+                (observedIDs?.contains(id) ?? true) && stages[id] != stage
+            }
+        }
     }
 
-    public static func isCurrent(targets: [String: Stage], stages: [String: Stage]) -> Bool {
-        !targets.isEmpty && targets.allSatisfy { stages[$0.key] == $0.value }
+    @MainActor public static func reconciliation(in state: NudgeState) -> Reconciliation? {
+        guard state.settings.trackAuthored else { return Reconciliation(stages: [:]) }
+        let observedIDs = state.authoredIsComplete ? nil : state.authoredCappedIDs
+        guard state.viewerLogin != nil, state.authoredIsComplete || observedIDs != nil else { return nil }
+        let stages = Dictionary(state.authoredRows.filter(eligible).map { ($0.id, $0.pr.stage) },
+                                uniquingKeysWith: { first, _ in first })
+        return Reconciliation(stages: stages, observedIDs: observedIDs)
     }
 
     private static func eligible(_ row: AuthoredRow) -> Bool { row.level == .notify && !row.isSuppressed }

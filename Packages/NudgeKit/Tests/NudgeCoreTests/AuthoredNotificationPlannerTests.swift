@@ -167,16 +167,52 @@ struct AuthoredNotificationPlannerTests {
         #expect(log == ["mute pr-1", "fix pr-1", "snooze hour", "snooze tomorrow"])
     }
 
-    @Test func deliveredAuthoredBannersAreObsoleteWhenAnyTargetMovesOn() {
-        let targets: [String: Stage] = ["pr-1": .ready, "pr-2": .changes]
-        let ready = AuthoredRow(pr: pr(.ready))
-        let changes = AuthoredRow(pr: pr(.changes, 2))
-        #expect(AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [ready, changes])))
-        #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [changes])))
-        let waiting = AuthoredRow(pr: pr(.inReview))
-        #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [waiting, changes])))
-        let silent = AuthoredRow(pr: pr(.ready), level: .silent)
-        #expect(!AuthoredBanner.isCurrent(targets: targets, stages: AuthoredBanner.stages(in: [silent, changes])))
+    @MainActor @Test func deliveredAuthoredBannersReconcileOnlyAgainstKnownTargets() throws {
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { now }, calendar: calendar)
+        controller.updateSettings { $0 = defaults }
+        func sync(_ prs: [AuthoredPR], complete: Bool, capped: Bool = false, reviewsComplete: Bool = true) {
+            let snapshot = SyncSnapshot(prs: [], isComplete: reviewsComplete, fetchedAt: now, authored: prs,
+                                        authoredIsComplete: complete, authoredIsSuccessfullyCapped: capped,
+                                        authoredFetchedAt: now)
+            controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
+        }
+        let combined: [String: Stage] = ["pr-1": .ready, "pr-2": .changes]
+        let missing: [String: Stage] = ["pr-2": .changes]
+        let ready = pr(.ready)
+        let waiting = pr(.inReview)
+        let changes = pr(.changes, 2)
+        sync([ready, changes], complete: true)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == false)
+        sync([ready], complete: true)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == true)
+
+        sync([ready], complete: false, capped: true, reviewsComplete: false)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == false)
+        sync([waiting], complete: false, capped: true)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == true)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: missing) == false)
+        sync([ready], complete: false, capped: true)
+        controller.mute(try #require(controller.state.authoredRows.first))
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == true)
+
+        sync([waiting], complete: false)
+        #expect(AuthoredBanner.reconciliation(in: controller.state) == nil)
+        sync([waiting], complete: false, capped: true)
+        controller.apply(.failed(.offline))
+        #expect(AuthoredBanner.reconciliation(in: controller.state) == nil)
+
+        sync([ready, changes], complete: true)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == false)
+        controller.updateSettings { $0.authoredRepoRules[ready.repo] = .silent }
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == true)
+        sync([ready], complete: false, capped: true)
+        controller.updateSettings { $0.authoredRepoRules[ready.repo] = .hidden }
+        #expect(controller.state.authoredRows.isEmpty)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == true)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: missing) == false)
+        controller.updateSettings { $0.trackAuthored = false }
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: combined) == true)
     }
 
     @MainActor @Test func authoredMuteSurvivesRestartUntilTheStageChanges() throws {
