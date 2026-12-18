@@ -316,6 +316,70 @@ import Testing
         #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).isEmpty)
     }
 
+    @MainActor @Test(arguments: [AuthoredWriteAction.merge, .autoMerge], [true, false])
+    func explicitSelectionStillConfirmsAfterViewerChoiceChanges(action: AuthoredWriteAction, explicit: Bool) async throws {
+        let stage: Stage = action == .merge ? .ready : .runningApproved
+        func pullRequest(viewerMethod: String?) -> AuthoredPR {
+            AuthoredPR(prID: pr.id, repo: pr.repo, title: pr.title, headRef: pr.headRef, baseRef: pr.baseRef,
+                       number: pr.number, url: pr.url, createdAt: pr.createdAt, stage: stage,
+                       autoMergeAllowed: true, defaultMergeMethod: viewerMethod, mergeMethods: [.squash, .rebase],
+                       headOID: pr.headOID)
+        }
+        let selectedRow = AuthoredRow(pr: pullRequest(viewerMethod: action == .merge ? "SQUASH" : nil))
+        let current = pullRequest(viewerMethod: "REBASE")
+        let id = current.id
+        let transport = FakeTransport { operation, _, _ in
+            switch operation {
+            case "WriteViewer": return .data(["viewer": ["login": "octocat"]])
+            case "MergePullRequest": return .data(["mergePullRequest": ["pullRequest": ["id": id, "merged": true]]])
+            case "EnablePullRequestAutoMerge":
+                return .data(["enablePullRequestAutoMerge": ["pullRequest": ["id": id,
+                              "autoMergeRequest": ["enabledAt": "2026-12-18T12:00:00Z"]]]])
+            default: throw SyncError.badResponse("Unexpected operation")
+            }
+        }
+        let (controller, store) = controller(transport: transport, prs: [selectedRow.pr])
+        store.confirmWrite(action, login: "octocat", repo: current.repo)
+        controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: .now,
+                                                                   authored: [current]), viewer: "octocat",
+                                            orgs: [], capped: false, notice: nil)))
+        let title = action == .merge ? "Merge #1 into main with rebase?" : "Merge #1 with rebase when checks pass?"
+        if explicit {
+            var cancelledPrompts = 0
+            let cancelled = await controller.writeAuthored(action, row: selectedRow, method: .rebase) { confirmation in
+                cancelledPrompts += 1
+                #expect(confirmation.title == title)
+                return nil
+            }
+            let mutationsAfterCancel = await transport.mutationBodies.count
+            #expect(cancelled == nil)
+            #expect(cancelledPrompts == 1)
+            #expect(mutationsAfterCancel == 0)
+        }
+
+        var acceptedPrompts = 0
+        let row = explicit ? selectedRow : AuthoredRow(pr: current)
+        let result = await controller.writeAuthored(action, row: row, method: explicit ? .rebase : nil) { confirmation in
+            acceptedPrompts += 1
+            #expect(confirmation.title == title)
+            return []
+        }
+        #expect(result == nil)
+        #expect(acceptedPrompts == (explicit ? 1 : 0))
+        _ = await controller.writeAuthored(action, row: row, method: explicit ? .rebase : nil) { _ in
+            Issue.record("A repeat after success must not reach confirmation")
+            return nil
+        }
+        let operation = action == .merge ? "MergePullRequest" : "EnablePullRequestAutoMerge"
+        let sent = await transport.count(operation)
+        let total = await transport.mutationBodies.count
+        #expect(sent == 1)
+        #expect(total == 1)
+        let variables = try await input(from: transport)
+        #expect(variables["mergeMethod"] as? String == "REBASE")
+        #expect(variables["expectedHeadOid"] as? String == current.headOID)
+    }
+
     @MainActor @Test func explicitAutoMergeMethodWorksWithoutAViewerChoice() async throws {
         let running = AuthoredPR(prID: pr.id, repo: pr.repo, title: pr.title, headRef: pr.headRef, baseRef: pr.baseRef,
                                  number: pr.number, url: pr.url, createdAt: pr.createdAt, stage: .runningApproved,

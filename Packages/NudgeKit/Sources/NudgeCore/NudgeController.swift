@@ -178,8 +178,10 @@ final class NudgeController: NudgeEngine {
             if action == .requestReview || action == .nudgeReviewers, reviewers.isEmpty { throw AuthoredWriteError.noReviewers }
             guard self.login == login else { throw AuthoredWriteError.accountChanged }
             let confirmed = store.confirmedWrites(login: login, repo: pr.repo).contains(action.rawValue)
-            let usesAlternative = mergeMethod.map { $0 != pr.selectedMergeMethod } ?? false
-            if action == .requestReview || !confirmed || usesAlternative {
+            // A split-menu choice stays explicit even if a sync made it the viewer's default.
+            // A banner carries its implicit method only so we can validate the displayed choice.
+            let explicitlySelectedMethod = method != nil && banner == nil
+            if action == .requestReview || !confirmed || explicitlySelectedMethod {
                 let confirmation = AuthoredWriteConfirmation(action: action, pr: pr, method: mergeMethod, reviewers: reviewers)
                 guard let selected = await confirm(confirmation) else { return nil }
                 if action == .requestReview {
