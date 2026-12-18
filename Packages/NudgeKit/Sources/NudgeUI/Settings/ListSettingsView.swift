@@ -6,10 +6,14 @@ struct ListSettingsView: View {
     let state: NudgeState
     let intents: NudgeIntents
 
+    private var tracksAuthored: Bool { state.settings.trackAuthored }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SettingsHeader(title: "List", subtitle: "How requests and your PRs are ordered, what each row shows, and what stays out.")
+                SettingsHeader(title: "List", subtitle: tracksAuthored
+                    ? "How requests and your PRs are ordered, what each row shows, and what stays out."
+                    : "How requests are ordered and what each row shows.")
                 // Beside the settings when the window is wide enough for both; above them otherwise.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 16) {
@@ -26,15 +30,19 @@ struct ListSettingsView: View {
         .scrollIndicators(.hidden)
     }
 
-    private var cards: some View {
+    var cards: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsCard {
-                SettingsRow(title: "Sort by", note: "Order of the list. Your PRs count their wait from when their stage last changed. The menu bar and widget timers always show the longest review wait.") {
+                SettingsRow(title: "Sort by", note: tracksAuthored
+                    ? "Order of the list. Your PRs count their wait from when their stage last changed. The menu bar and widget timers always show the longest review wait."
+                    : "Order of the request list. The menu bar and widget timers always show the longest wait.") {
                     SelectionPicker(title: "Sort by", selection: intents.setting(\.sortBy, from: state),
                                  options: RowSort.allCases.map { ($0, $0.title) })
                 }
                 Divider().overlay(.white.opacity(0.07))
-                SettingsRow(title: "Group by", note: "Groups follow the sort: the group holding the first request comes first. Your PRs group inside each section.") {
+                SettingsRow(title: "Group by", note: tracksAuthored
+                    ? "Groups follow the sort: the group holding the first request comes first. Your PRs group inside each section."
+                    : "Groups follow the sort: the group holding the first request comes first.") {
                     SelectionPicker(title: "Group by", selection: intents.setting(\.groupBy, from: state),
                                  options: RowGrouping.allCases.map { ($0, $0.title) })
                 }
@@ -57,10 +65,12 @@ struct ListSettingsView: View {
                 rowDetail("Show diff bar", note: "GitHub's five green and red squares after the line counts.", \.showDiffBar)
                 Divider().overlay(.white.opacity(0.07))
                 rowDetail("Show work time", note: "“9h 12m work” under the timer: waiting time inside your working hours. Hovering the timer breaks it down either way.", \.showWorkTime)
-                Divider().overlay(.white.opacity(0.07))
-                SettingsRow(title: "Your PR detail", note: "Where work time sits on your PRs: checks, reviews and merge, then age. Or age only, checks only, or off.") {
-                    SelectionPicker(title: "Your PR detail", selection: intents.setting(\.authoredDetail, from: state),
-                                    options: AuthoredDetail.allCases.map { ($0, $0.title) })
+                if tracksAuthored {
+                    Divider().overlay(.white.opacity(0.07))
+                    SettingsRow(title: "Your PR detail", note: "Where work time sits on your PRs: checks, reviews and merge, then age. Or age only, checks only, or off.") {
+                        SelectionPicker(title: "Your PR detail", selection: intents.setting(\.authoredDetail, from: state),
+                                        options: AuthoredDetail.allCases.map { ($0, $0.title) })
+                    }
                 }
                 Divider().overlay(.white.opacity(0.07))
                 rowDetail("Tint urgent rows", note: "A faint amber or red fill behind rows past the escalation thresholds. The timer color shows urgency either way.", \.tintUrgentRows)
