@@ -26,6 +26,9 @@ final class NudgeController: NudgeEngine {
     private var requests = RequestState()
     private var prs: [WaitingPR] = []
     private var authored: [AuthoredPR] = []
+    private var authoredNotifications = AuthoredNotificationPlanner()
+    private var authoredPagesSucceeded = false
+    private var authoredRefreshRequiredSince: Date?
     private var viewerOrgs: [String] = []
     private var lastSync: Date?
     private var fixtureSnapshot: FixtureLoader.Fixture?
@@ -49,8 +52,8 @@ final class NudgeController: NudgeEngine {
             loadFixture(url)
         case let .github(tokens, client):
             guard engine == nil else { return }
-            let engine = SyncEngine(tokens: tokens, client: client, authoredOptions: { [weak self] in
-                await self?.authoredSyncOptions
+            let engine = SyncEngine(tokens: tokens, client: client, trackAuthored: { [weak self] in
+                await self?.state.settings.trackAuthored ?? false
             }) { [weak self] update in await self?.apply(update) }
             self.engine = engine
             Task { await engine.start() }
@@ -73,6 +76,7 @@ final class NudgeController: NudgeEngine {
     }
 
     func handleWake() {
+        authoredRefreshRequiredSince = now()
         if let engine { Task { await engine.trigger(.wake) } }
         tick()
     }
@@ -97,21 +101,45 @@ final class NudgeController: NudgeEngine {
         rebuild()
     }
 
+    func mute(_ row: AuthoredRow) {
+        guard let current = state.authoredRows.first(where: { $0.id == row.id }) else { return }
+        let stamp = now()
+        authoredNotifications.mute(current.pr)
+        saveAuthoredSuppression()
+        rebuildAuthored(at: stamp)
+    }
+
+    func snoozeAuthored(_ row: AuthoredRow, _ option: SnoozeOption) {
+        let stamp = now()
+        guard let current = state.authoredRows.first(where: { $0.id == row.id }),
+              let until = SnoozeParser.resolve(option, now: stamp, config: state.settings.workHours, calendar: calendar)
+        else { return }
+        authoredNotifications.snooze(current.pr, until: until)
+        saveAuthoredSuppression()
+        rebuildAuthored(at: stamp)
+    }
+
     func updateSettings(_ change: (inout NudgeSettings) -> Void) {
-        let previous = authoredSyncOptions
+        let wasTracking = state.settings.trackAuthored
+        let includedDrafts = state.settings.includeDrafts
         change(&state.settings)
         store.save(state.settings)
-        if previous != authoredSyncOptions {
-            if let fixtureSnapshot { applyFixture(fixtureSnapshot); return }
+        if wasTracking != state.settings.trackAuthored
+            || (state.settings.trackAuthored && includedDrafts != state.settings.includeDrafts) {
             if !state.settings.trackAuthored {
                 authored = []
+                authoredNotifications = AuthoredNotificationPlanner(mutedStages: authoredNotifications.mutedStages,
+                                                                    snoozes: authoredNotifications.snoozes)
+                authoredPagesSucceeded = false
                 state.newAuthoredIDs = []
                 state.authoredIsComplete = true
                 state.authoredIsLoading = false
-            } else if previous == nil {
+                state.authoredCappedIDs = nil
+            } else if !wasTracking {
                 state.authoredIsComplete = false
                 state.authoredIsLoading = true
             }
+            if let fixtureSnapshot { applyFixture(fixtureSnapshot); return }
             if let engine { Task { await engine.trigger(.wake) } }
         }
         tick()
@@ -119,11 +147,6 @@ final class NudgeController: NudgeEngine {
 
     func row(withID rowID: String) -> PRRow? {
         state.rows.first { $0.id == rowID } ?? state.snoozedRows.first { $0.id == rowID }
-    }
-
-    private var authoredSyncOptions: SyncEngine.AuthoredOptions? {
-        guard state.settings.trackAuthored else { return nil }
-        return SyncEngine.AuthoredOptions(includeDrafts: state.settings.includeDrafts)
     }
 
     // MARK: Sync results
@@ -137,6 +160,8 @@ final class NudgeController: NudgeEngine {
                 authored = result.snapshot.authored
                 state.authoredIsComplete = result.snapshot.authoredIsComplete
                 state.authoredIsLoading = false
+                state.authoredCappedIDs = result.snapshot.authoredCappedIDs
+                authoredPagesSucceeded = result.snapshot.authoredIsComplete || result.snapshot.authoredCappedIDs != nil
             }
             viewerOrgs = result.orgs
             lastSync = result.snapshot.fetchedAt
@@ -148,11 +173,21 @@ final class NudgeController: NudgeEngine {
                                                      calendar: calendar)
             saveRequests()
             post(banners)
+            if state.settings.trackAuthored, authoredPagesSucceeded,
+               authoredRefreshRequiredSince.map({ result.snapshot.authoredFetchedAt >= $0 }) ?? true {
+                authoredRefreshRequiredSince = nil
+                let mutedStages = authoredNotifications.mutedStages
+                postAuthored(authoredNotifications.ingest(authored, at: now(), settings: state.settings, calendar: calendar,
+                                                         isComplete: result.snapshot.authoredIsComplete))
+                if mutedStages != authoredNotifications.mutedStages { saveAuthoredSuppression() }
+            }
             tick()
             onSnapshot?(result.snapshot)
         case let .failed(error):
+            authoredPagesSucceeded = false
             state.authoredIsComplete = !state.settings.trackAuthored
             state.authoredIsLoading = false
+            state.authoredCappedIDs = nil
             state.status = .stale(lastSync: lastSync, problem: error.problem)
             if error == .notLoggedIn, !problemNotified {
                 problemNotified = true
@@ -165,9 +200,18 @@ final class NudgeController: NudgeEngine {
     private func switchAccount(to viewer: String) {
         if let login { store.save(requests, login: login) }
         authored = []
+        let suppression = login == nil ? store.loadAuthoredSuppression(login: viewer) : .init(login: viewer)
+        authoredNotifications = AuthoredNotificationPlanner(mutedStages: suppression.stages, snoozes: suppression.snoozes ?? [:])
         state.newAuthoredIDs = []
         login = viewer
+        saveAuthoredSuppression()
         requests = store.loadState(login: viewer)
+    }
+
+    private func saveAuthoredSuppression() {
+        guard let login else { return }
+        store.save(Store.AuthoredSuppression(login: login, stages: authoredNotifications.mutedStages,
+                                             snoozes: authoredNotifications.snoozes))
     }
 
     private func loadFixture(_ url: URL) {
@@ -183,7 +227,7 @@ final class NudgeController: NudgeEngine {
     private func applyFixture(_ fixture: FixtureLoader.Fixture) {
         let stamp = now()
         let authored = state.settings.trackAuthored ? fixture.authored.filter {
-            (state.settings.includeDrafts || !$0.isDraft) && ($0.mergedExpiry.map { $0 > stamp } ?? true)
+            $0.mergedExpiry.map { $0 > stamp } ?? true
         } : []
         let snapshot = SyncSnapshot(prs: fixture.reviews, isComplete: true, fetchedAt: stamp, authored: authored)
         apply(.synced(SyncResult(snapshot: snapshot, viewer: Self.fixtureViewer, orgs: [], capped: false, notice: nil)))
@@ -210,6 +254,13 @@ final class NudgeController: NudgeEngine {
                                                calendar: calendar)
         if requests != before { saveRequests() }
         post(planned)
+        let stamp = now()
+        let snoozes = authoredNotifications.snoozes
+        authoredNotifications.expireSnoozes(at: stamp)
+        if snoozes != authoredNotifications.snoozes { saveAuthoredSuppression() }
+        if state.settings.trackAuthored, authoredPagesSucceeded, authoredRefreshRequiredSince == nil, !isStale {
+            postAuthored(authoredNotifications.tick(at: stamp, settings: state.settings, calendar: calendar))
+        }
         rebuild()
     }
 
@@ -221,6 +272,14 @@ final class NudgeController: NudgeEngine {
             }
             onNotify?(notification)
         }
+    }
+
+    private func postAuthored(_ plan: AuthoredNotificationPlanner.Plan) {
+        if !plan.cueIDs.isEmpty {
+            state.newAuthoredIDs.formUnion(plan.cueIDs)
+            state.newAuthoredPulse += 1
+        }
+        post(plan.banners)
     }
 
     private func saveRequests() {
@@ -262,18 +321,28 @@ final class NudgeController: NudgeEngine {
         guard settings.trackAuthored else {
             if !state.authoredRows.isEmpty { state.authoredRows = [] }
             state.hasHiddenAuthoredRows = false
+            if !state.authoredOrgs.isEmpty { state.authoredOrgs = [] }
             return
         }
         authored.removeAll { $0.mergedExpiry.map { $0 <= stamp } == true }
         let prs = authored.filter { settings.includeDrafts || !$0.isDraft }
         let rows = prs.compactMap { pr -> AuthoredRow? in
-            let level = RuleResolver.level(repo: pr.repo, orgRules: settings.authoredOrgRules,
-                                           repoRules: settings.authoredRepoRules)
-            return level == .hidden ? nil : AuthoredRow(pr: pr, level: level)
+            let level = AuthoredNotificationPlanner.level(for: pr, settings: settings)
+            return level == .hidden ? nil : AuthoredRow(pr: pr, level: level,
+                                                        isSuppressed: authoredNotifications.isSuppressed(pr.id, at: stamp))
         }
         let hasHidden = rows.count { $0.pr.stage != .merged } < prs.count { $0.stage != .merged }
         if hasHidden != state.hasHiddenAuthoredRows { state.hasHiddenAuthoredRows = hasHidden }
         if rows != state.authoredRows { state.authoredRows = rows }
+        let eligible = rows.filter { !$0.isSuppressed && ($0.needsYou || $0.pr.stage == .partial || $0.pr.stage == .merged) }
+        let stillNew = state.newAuthoredIDs.intersection(eligible.map(\.id))
+        if stillNew != state.newAuthoredIDs { state.newAuthoredIDs = stillNew }
+        let counts = Dictionary(grouping: prs.filter { $0.stage != .merged }, by: { $0.owner.lowercased() }).mapValues(\.count)
+        let orgs = Set(viewerOrgs.map { $0.lowercased() }).union(counts.keys).union(login.map { [$0.lowercased()] } ?? [])
+        let summaries = orgs.sorted().map {
+            OrgSummary(login: $0, isViewer: $0 == login?.lowercased(), waitingCount: counts[$0] ?? 0)
+        }
+        if summaries != state.authoredOrgs { state.authoredOrgs = summaries }
         guard let expiry = authored.compactMap(\.mergedExpiry).min() else { return }
         mergedExpiryTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(expiry.timeIntervalSince(stamp))) }

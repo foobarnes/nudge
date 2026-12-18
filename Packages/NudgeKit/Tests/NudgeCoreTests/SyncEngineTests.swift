@@ -28,7 +28,7 @@ import Testing
         let transport = FakeTransport(handler)
         let clock = clock, updates = updates
         let engine = SyncEngine(tokens: tokens, client: GitHubClient(transport: transport, now: { clock.now }),
-                                now: { clock.now }, authoredOptions: { authored ? .init(includeDrafts: false) : nil },
+                                now: { clock.now }, trackAuthored: { authored },
                                 deliver: { updates.append($0) })
         return (engine, transport)
     }
@@ -111,7 +111,7 @@ import Testing
         }
         await engine.trigger(.launch)
         guard case let .synced(initial) = try #require(updates.all.last) else { Issue.record("no sync"); return }
-        #expect(initial.snapshot.authored.map(\.id) == ["PR_512", "PR_closed"])
+        #expect(initial.snapshot.authored.map(\.id) == ["PR_512", "PR_draft", "PR_closed"])
         disappeared.withLock { $0 = true }
         clock.advance(15)
         await engine.trigger(.timer)
@@ -146,6 +146,105 @@ import Testing
         #expect(!result.capped, "the review list's cap notice says 200+ results")
         #expect(result.notice?.message == "Some of your PRs may be missing.")
         #expect(await transport.count("Authored") == 4)
+        #expect(await transport.count("AuthoredStates") == 0)
+    }
+
+    @MainActor @Test func cappedPagesPlanVisibleChangesButDoNotExpireMissingMutes() async throws {
+        let visible = Mutex("failing")
+        let (engine, transport) = engine(authored: true) { op, vars, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored":
+                let stage = visible.withLock { $0 }
+                if stage == "error" { return FakeResponse(status: 429, json: [:]) }
+                let nodes = try stage.isEmpty ? [] : [Self.authoredNode(stage)]
+                return .data(waitingPage(nodes: nodes, next: (vars["cursor"] ?? "page") + "+"))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { self.clock.now }, calendar: newYork)
+        controller.updateSettings { $0.trackAuthored = true }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ stage: String) async throws {
+            visible.withLock { $0 = stage }
+            clock.advance(15)
+            await engine.trigger(.timer)
+            controller.apply(try #require(updates.all.last))
+        }
+        try await sync("failing")
+        controller.mute(try #require(controller.state.authoredNeedsYou.first))
+        try await sync("")
+        try await sync("failing")
+        #expect(controller.state.authoredNeedsYou.isEmpty)
+        #expect(posted.isEmpty)
+        try await sync("ready")
+        #expect(controller.state.authoredNeedsYou.first?.pr.stage == .ready)
+        #expect(posted.map(\.title) == ["Ready to merge"])
+        try await sync("error")
+        #expect(posted.count == 1)
+        #expect(await transport.count("AuthoredStates") == 0)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func cappedPagesRemoveReadyBannerForObservedDraftWithDraftsExcluded(muted: Bool) async throws {
+        let stage = Mutex<String?>("inReview")
+        let (engine, transport) = engine(authored: true) { op, vars, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored":
+                let cursor = vars["cursor"]
+                var nodes: [JSON] = []
+                if cursor == nil, let firstPageStage = stage.withLock({ $0 }) {
+                    nodes = [try Self.authoredNode(firstPageStage)]
+                }
+                return .data(waitingPage(nodes: nodes, next: (cursor ?? "page") + "+"))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { self.clock.now }, calendar: newYork)
+        controller.updateSettings { $0.trackAuthored = true }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ nextStage: String?) async throws {
+            stage.withLock { $0 = nextStage }
+            clock.advance(15)
+            await engine.trigger(.timer)
+            controller.apply(try #require(updates.all.last))
+        }
+
+        #expect(!controller.state.settings.includeDrafts)
+        try await sync("inReview")
+        try await sync("ready")
+        let banner = try #require(posted.last)
+        #expect(banner.title == "Ready to merge")
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == false)
+
+        if muted { controller.mute(try #require(controller.state.authoredNeedsYou.first)) }
+        try await sync(nil)
+        #expect(controller.state.authoredRows.isEmpty)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == false)
+        try await sync("ready")
+        #expect(controller.state.authoredNeedsYou.isEmpty == muted)
+        #expect(posted.count == 1)
+
+        let pulse = controller.state.newAuthoredPulse
+        try await sync("draft")
+        #expect(controller.state.authoredRows.isEmpty)
+        #expect(controller.state.authoredNeedsYou.isEmpty)
+        #expect(posted.count == 1)
+        #expect(controller.state.newAuthoredPulse == pulse)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == true)
+
+        try await sync("ready")
+        #expect(controller.state.authoredNeedsYou.first?.pr.stage == .ready)
+        #expect(posted.map(\.title) == ["Ready to merge", "Ready to merge"])
+        #expect(controller.state.newAuthoredPulse == pulse + 1)
+        #expect(await transport.count("Authored") == 24)
         #expect(await transport.count("AuthoredStates") == 0)
     }
 

@@ -36,8 +36,9 @@ struct GitHubClient: Sendable {
 
     struct Authored: Sendable {
         let nodes: [AuthoredNode]
-        let isComplete: Bool
+        let pagesSucceeded: Bool
         let capped: Bool
+        var isComplete: Bool { pagesSucceeded && !capped }
         let notice: SyncProblem?
         let pageCosts: [Int]
     }
@@ -111,7 +112,7 @@ struct GitHubClient: Sendable {
             if page == Self.maxSearchPages { capped = true; break }
             cursor = next
         }
-        return Authored(nodes: nodes, isComplete: complete && errors.isEmpty && !capped, capped: capped,
+        return Authored(nodes: nodes, pagesSucceeded: complete && errors.isEmpty, capped: capped,
                         notice: Self.ssoProblem(errors), pageCosts: costs)
     }
 
@@ -277,7 +278,7 @@ struct GitHubClient: Sendable {
             __typename ... on User { login } ... on Bot { login } ... on Mannequin { login }
             ... on Team { slug organization { login } }
           } } }
-          latestReviews(first: 20) { nodes { author { login } state submittedAt bodyText comments { totalCount } } }
+          latestReviews(first: 20) { nodes { author { login } state submittedAt bodyText comments(first: 1) { totalCount nodes { bodyText } } } }
           commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state
             contexts(first: 50) {
               totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }

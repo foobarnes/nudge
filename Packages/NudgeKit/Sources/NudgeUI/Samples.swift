@@ -304,3 +304,31 @@ private struct OpenCardRow: View {
     }
 }
 #endif
+
+
+#if DEBUG
+// Phase 4 Notifications gallery fixtures.
+public extension GalleryViews {
+    @MainActor static func authoredNotificationState(now: Date) -> NudgeState {
+        let state = NudgeState.sample(.mixed, now: now)
+        state.settings.trackAuthored = true
+        state.authoredRows = SampleRows.authored(now: now)
+        state.authoredOrgs = [
+            OrgSummary(login: "acme", isViewer: false, waitingCount: 3),
+            OrgSummary(login: "tinyparse", isViewer: false, waitingCount: 1),
+            OrgSummary(login: "widgets-inc", isViewer: false, waitingCount: 1),
+            OrgSummary(login: "octocat", isViewer: true, waitingCount: 0),
+        ]
+        state.settings.authoredOrgRules = ["octocat": .silent]
+        state.settings.authoredRepoRules = ["acme/infra": .silent]
+        return state
+    }
+
+    @MainActor static func authoredNotificationSettings(state: NudgeState, intents: NudgeIntents,
+                                                        rules: Bool) -> some View {
+        SettingsRootView(state: state, intents: intents, initialTab: .notifications)
+            .environment(\.loadsAvatars, false)
+            .environment(\.authoredNotificationsPreview, rules ? .rules : .events)
+    }
+}
+#endif

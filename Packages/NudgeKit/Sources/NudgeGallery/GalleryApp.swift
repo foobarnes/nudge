@@ -45,6 +45,8 @@ enum Scene: String, CaseIterable, Identifiable {
     // points at one row per primary action; `stageLanguage` lists every chip, tooltip and track.
     case rowAuthoredRest, rowAuthoredHovered, rowAuthoredDetail, rowAuthoredActions, stageLanguage, hoverCardAuthored, hoverCardAuthoredOverflow, hoverCardAuthoredLongBody,
          dropdownAll, dropdownYourPRs, pillExpandedAll, pillExpandedYourPRs, settingsListYourPRs
+    // Phase 4 Notifications gallery scenes.
+    case settingsNotificationsYourPRs, settingsNotificationsYourPRsRules
 
     var id: String { rawValue }
 
@@ -340,6 +342,10 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
+        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules:
+            GalleryViews.authoredNotificationSettings(state: state, intents: intents,
+                                                      rules: scene == .settingsNotificationsYourPRsRules)
+                .id(scene).padding(24)
         case .settingsListNarrow:
             // The window's minimum width: the List preview moves above the settings.
             SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 760).padding(24)
@@ -477,6 +483,8 @@ struct GalleryView: View {
             case .settingsAboutAvailable: .available(version: "0.5.0")
             default: .failed(message: "Couldn't reach GitHub. Check your connection.")
             }
+        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules:
+            s = GalleryViews.authoredNotificationState(now: Date(timeIntervalSince1970: 1_797_526_800))
         default: s = .sample(.mixed)
         }
         return s

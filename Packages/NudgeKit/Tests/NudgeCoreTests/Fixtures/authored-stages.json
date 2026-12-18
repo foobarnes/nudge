@@ -166,6 +166,22 @@
     "mergeable": "CONFLICTING",
     "mergeStateStatus": "DIRTY"
   },
+  "inlineOnlyComments": {
+    "latestReviews": {
+      "nodes": [
+        {
+          "author": { "login": "carmen" },
+          "state": "COMMENTED",
+          "submittedAt": "2026-12-17T14:25:00Z",
+          "bodyText": "",
+          "comments": {
+            "totalCount": 3,
+            "nodes": [{ "bodyText": "Use <escaped> text here.\nThe next line stays out of the banner." }]
+          }
+        }
+      ]
+    }
+  },
   "comments": {
     "latestReviews": {
       "nodes": [

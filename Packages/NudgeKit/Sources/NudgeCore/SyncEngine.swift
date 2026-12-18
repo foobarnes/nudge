@@ -20,10 +20,6 @@ enum SyncUpdate: Sendable {
 actor SyncEngine {
     enum Trigger: Sendable { case launch, timer, wake, manual }
 
-    struct AuthoredOptions: Equatable, Sendable {
-        let includeDrafts: Bool
-    }
-
     private struct AuthoredCache {
         let viewer: String
         var prs: [AuthoredPR] = []
@@ -31,6 +27,7 @@ actor SyncEngine {
         var useSlowerInterval = false
         var retryAt: Date?
         var isComplete = true
+        var cappedIDs: Set<String>?
         var notice: SyncProblem?
     }
 
@@ -42,7 +39,7 @@ actor SyncEngine {
     private let tokens: TokenProviding
     private let client: GitHubClient
     private let now: @Sendable () -> Date
-    private let authoredOptions: @Sendable () async -> AuthoredOptions?
+    private let trackAuthored: @Sendable () async -> Bool
     private let deliver: @Sendable (SyncUpdate) async -> Void
 
     private var inFlight = false
@@ -57,10 +54,10 @@ actor SyncEngine {
     private var loop: Task<Void, Never>?
 
     init(tokens: TokenProviding, client: GitHubClient, now: @escaping @Sendable () -> Date = { Date() },
-         authoredOptions: @escaping @Sendable () async -> AuthoredOptions? = { nil },
+         trackAuthored: @escaping @Sendable () async -> Bool = { false },
          deliver: @escaping @Sendable (SyncUpdate) async -> Void) {
         self.tokens = tokens; self.client = client; self.now = now; self.deliver = deliver
-        self.authoredOptions = authoredOptions
+        self.trackAuthored = trackAuthored
     }
 
     func start() {
@@ -149,15 +146,16 @@ actor SyncEngine {
         let waiting = try await client.fetchWaiting(token: token)
         let teams = try await teams(for: waiting.viewer, token: token)
         let prs = ReviewRequestResolver.resolve(nodes: waiting.nodes, viewer: waiting.viewer, teams: teams.teams)
-        guard let options = await authoredOptions() else {
+        guard await trackAuthored() else {
             authoredCache = nil
             return SyncResult(snapshot: SyncSnapshot(prs: prs, isComplete: waiting.isComplete, fetchedAt: startedAt),
                               viewer: waiting.viewer, orgs: teams.orgs, capped: waiting.capped, notice: waiting.sso)
         }
         let authored = await fetchAuthored(token: token, waiting: waiting, trigger: trigger)
-        let visible = authored.prs.filter { options.includeDrafts || !$0.isDraft }
         let snapshot = SyncSnapshot(prs: prs, isComplete: waiting.isComplete, fetchedAt: startedAt,
-                                    authored: visible, authoredIsComplete: authored.isComplete)
+                                    authored: authored.prs, authoredIsComplete: authored.isComplete,
+                                    authoredCappedIDs: authored.cappedIDs,
+                                    authoredFetchedAt: authored.fetchedAt ?? startedAt)
         return SyncResult(snapshot: snapshot, viewer: waiting.viewer, orgs: teams.orgs,
                           capped: waiting.capped, notice: waiting.sso ?? authored.notice)
     }
@@ -182,6 +180,7 @@ actor SyncEngine {
                 let observedAt = now()
                 var prs = result.nodes.map { StageResolver.resolve($0, viewer: waiting.viewer, now: observedAt) }
                 let seen = Set(prs.map(\.id))
+                cache.cappedIDs = result.capped && result.pagesSucceeded ? seen : nil
                 let missing = cache.prs.filter { !seen.contains($0.id) }
                 prs += missing.filter { $0.stage == .merged }
                 let open = missing.filter { $0.stage != .merged }
@@ -190,7 +189,7 @@ actor SyncEngine {
                     let mergedAt = now()
                     prs += open.filter { states[$0.id] == "MERGED" }.map { $0.markingMerged(at: mergedAt) }
                 } else if !result.isComplete {
-                    if !result.capped { prs += open }
+                    if cache.cappedIDs == nil { prs += open }
                     if cache.notice == nil {
                         let message = result.capped ? "Some of your PRs may be missing." : "Some of your PRs could not be refreshed."
                         cache.notice = SyncProblem(message: message, fix: nil)
@@ -201,6 +200,7 @@ actor SyncEngine {
             } catch {
                 let error = error as? SyncError ?? .offline
                 cache.isComplete = false
+                cache.cappedIDs = nil
                 cache.notice = SyncProblem(message: "Your PRs could not be refreshed. \(error.problem.message)",
                                            fix: error.problem.fix)
                 if case let .rateLimited(until) = error {

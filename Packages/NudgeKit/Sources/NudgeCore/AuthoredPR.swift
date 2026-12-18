@@ -73,6 +73,14 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let commentCount: Int
     public let latestFeedback: String?
     public let feedbackAuthor: String?
+    /// Review attribution used by the stage's notification.
+    public struct NotificationReview: Hashable, Sendable {
+        let author: String
+        let excerpt: String?
+        let inlineCommentCount: Int
+    }
+
+    public let notificationReview: NotificationReview?
     public let labels: [String]
     public let diff: DiffStat?
     public let isDraft: Bool
@@ -86,7 +94,8 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
                 reviewers: [ReviewerState] = [], failingChecks: [String] = [], checkCounts: CheckCounts = CheckCounts(),
                 commentCount: Int = 0, latestFeedback: String? = nil, feedbackAuthor: String? = nil, labels: [String] = [],
                 diff: DiffStat? = nil, isDraft: Bool = false, autoMergeAllowed: Bool = false,
-                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false) {
+                autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false,
+                notificationReview: NotificationReview? = nil) {
         self.prID = prID
         self.repo = repo
         self.title = title
@@ -104,6 +113,7 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.commentCount = commentCount
         self.latestFeedback = latestFeedback
         self.feedbackAuthor = feedbackAuthor
+        self.notificationReview = notificationReview
         self.labels = labels
         self.diff = diff
         self.isDraft = isDraft || stage == .draft

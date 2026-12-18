@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             quit: { NSApp.terminate(nil) })
         intents.openDropdown = { [weak self] in self?.showDropdown() }
         intents.dismissPill = { [weak self] in self?.pill.dismiss() }
+        intents.mute = { engine.mute($0) }
+        intents.snoozeAuthored = { engine.snoozeAuthored($0, $1) }
         intents.checkForUpdates = { [updater] in updater?.checkForUpdateInformation() }
         intents.installUpdate = { [updater] in updater?.checkForUpdates() }
         intents.skipUpdate = { [updater] in updater?.skipAvailableUpdate() }
