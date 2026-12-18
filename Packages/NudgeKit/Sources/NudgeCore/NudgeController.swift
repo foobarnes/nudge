@@ -31,6 +31,7 @@ final class NudgeController: NudgeEngine {
     private var knownAuthored: [String: AuthoredPR] = [:]
     private var writeInProgress = false
     private var locallyMergedIDs: Set<String> = []
+    private var pendingAutoMerge: [String: Date] = [:]
     private var authoredNotifications = AuthoredNotificationPlanner()
     private var authoredPagesSucceeded = false
     private var authoredRefreshRequiredSince: Date?
@@ -124,7 +125,7 @@ final class NudgeController: NudgeEngine {
         rebuildAuthored(at: stamp)
     }
 
-    func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?,
+    func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?, banner: AuthoredBanner.Merge? = nil,
                        confirm: (AuthoredWriteConfirmation) async -> [WriteReviewer]?) async -> SyncProblem? {
         guard !writeInProgress else { return nil }
         guard let login, let pr = currentWritePR(for: row.pr) else { return AuthoredWriteError.changed.problem }
@@ -142,8 +143,11 @@ final class NudgeController: NudgeEngine {
                     throw AuthoredWriteError.methodUnavailable
                 }
                 if action == .merge, pr.stage != .ready || pr.githubReportsMergeBlocked { throw AuthoredWriteError.mergeBlocked }
-                if action == .autoMerge, !pr.autoMergeAllowed || pr.autoMergeEnabled || pr.stage != .runningApproved {
-                    throw AuthoredWriteError.autoMergeUnavailable
+                if action == .autoMerge {
+                    if pendingAutoMerge[pr.id] != nil { throw AuthoredWriteError.waitingForAutoMergeRefresh }
+                    guard pr.autoMergeAllowed, !pr.autoMergeEnabled, pr.stage == .runningApproved else {
+                        throw AuthoredWriteError.autoMergeUnavailable
+                    }
                 }
                 mergeMethod = selected
             case .requestReview, .nudgeReviewers:
@@ -152,25 +156,27 @@ final class NudgeController: NudgeEngine {
             }
 
             var reviewers = action == .nudgeReviewers ? pr.requestedReviewers : []
-            let writer: GitHubWriter?
-            let token: String
+            let github: (writer: GitHubWriter, tokens: TokenProviding)?
+            var token: String
             switch source {
             case let .github(tokens, client):
                 if mergeMethod != nil, pr.headOID == nil { throw AuthoredWriteError.changed }
-                token = try await tokens.token(refresh: true)
-                writer = GitHubWriter(client: client)
+                let writer = GitHubWriter(client: client)
+                token = try await writer.verifiedToken(from: tokens, for: login)
+                github = (writer, tokens)
                 if action == .requestReview {
-                    reviewers = try await writer?.suggestedReviewers(pr: pr, viewer: login, token: token) ?? []
+                    reviewers = try await writer.suggestedReviewers(pr: pr, viewer: login, token: token)
                 }
             case .fixture:
                 token = ""
-                writer = nil
+                github = nil
                 if action == .requestReview || action == .nudgeReviewers {
                     reviewers = [WriteReviewer(id: "fixture-reviewer", name: "alice", kind: .user)]
                 }
             }
 
             if action == .requestReview || action == .nudgeReviewers, reviewers.isEmpty { throw AuthoredWriteError.noReviewers }
+            guard self.login == login else { throw AuthoredWriteError.accountChanged }
             let confirmed = store.confirmedWrites(login: login, repo: pr.repo).contains(action.rawValue)
             let usesAlternative = mergeMethod.map { $0.rawValue != pr.defaultMergeMethod } ?? false
             if action == .requestReview || !confirmed || usesAlternative {
@@ -180,15 +186,28 @@ final class NudgeController: NudgeEngine {
                     guard selected.count == 1, selected.allSatisfy(reviewers.contains) else { throw AuthoredWriteError.noReviewers }
                     reviewers = selected
                 }
+                if let github {
+                    token = try await github.writer.verifiedToken(from: github.tokens, for: login)
+                }
             }
 
             try Task.checkCancellation()
-            guard self.login == login, let current = currentWritePR(for: pr), current.stage == pr.stage,
-                  current.selectedMergeMethod == pr.selectedMergeMethod,
+            guard self.login == login else { throw AuthoredWriteError.accountChanged }
+            guard let current = currentWritePR(for: pr), current.stage == pr.stage,
+                  current.mergeMethods == pr.mergeMethods, current.selectedMergeMethod == pr.selectedMergeMethod,
                   current.requestedReviewers == pr.requestedReviewers else { throw AuthoredWriteError.changed }
+            if let banner {
+                guard state.settings.allowMergeFromBanners else { throw AuthoredWriteError.bannerDisabled }
+                guard let row = state.authoredRows.first(where: { $0.id == pr.id }), banner.matches(row) else {
+                    throw AuthoredWriteError.changed
+                }
+            }
+            if action == .autoMerge, !current.autoMergeAllowed || current.autoMergeEnabled {
+                throw AuthoredWriteError.autoMergeUnavailable
+            }
             state.authoredWrites[pr.id] = action
-            if let writer {
-                try await writer.perform(action, pr: current, method: mergeMethod, reviewers: reviewers, token: token)
+            if let github {
+                try await github.writer.perform(action, pr: current, method: mergeMethod, reviewers: reviewers, token: token)
             } else {
                 try await Task.sleep(for: .seconds(1))
             }
@@ -200,6 +219,7 @@ final class NudgeController: NudgeEngine {
                 authored.append(current.markingMerged(at: now()))
                 rebuildAuthored(at: now())
             }
+            if action == .autoMerge { pendingAutoMerge[pr.id] = now() }
             if let engine { Task { await engine.trigger(.manual) } }
             return nil
         } catch is CancellationError {
@@ -281,6 +301,13 @@ final class NudgeController: NudgeEngine {
                 state.authoredIsLoading = false
                 state.authoredCappedIDs = result.snapshot.authoredCappedIDs
                 authoredPagesSucceeded = result.snapshot.authoredIsComplete || result.snapshot.authoredCappedIDs != nil
+                if authoredPagesSucceeded, !pendingAutoMerge.isEmpty {
+                    let observed = Set(result.snapshot.authored.map(\.id))
+                    pendingAutoMerge = pendingAutoMerge.filter { id, completedAt in
+                        // A sync already in flight can still report the pre-write state.
+                        result.snapshot.authoredFetchedAt <= completedAt || (!result.snapshot.authoredIsComplete && !observed.contains(id))
+                    }
+                }
             }
             viewerOrgs = result.orgs
             lastSync = result.snapshot.fetchedAt
@@ -337,6 +364,7 @@ final class NudgeController: NudgeEngine {
         knownAuthored.removeAll()
         authored = []
         locallyMergedIDs.removeAll()
+        pendingAutoMerge.removeAll()
         let suppression = login == nil ? store.loadAuthoredSuppression(login: viewer) : .init(login: viewer)
         authoredNotifications = AuthoredNotificationPlanner(mutedStages: suppression.stages, snoozes: suppression.snoozes ?? [:])
         state.newAuthoredIDs = []

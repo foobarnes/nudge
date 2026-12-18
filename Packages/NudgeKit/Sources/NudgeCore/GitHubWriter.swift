@@ -62,6 +62,7 @@ public struct AuthoredWriteConfirmation: Sendable {
 
 enum AuthoredWriteError: Error {
     case mergeBlocked, autoMergeUnavailable, methodUnavailable, noReviewers, changed, reviewerRejected
+    case accountChanged, bannerDisabled, waitingForAutoMergeRefresh
 
     var problem: SyncProblem {
         switch self {
@@ -69,6 +70,9 @@ enum AuthoredWriteError: Error {
         case .autoMergeUnavailable: SyncProblem(message: "GitHub couldn't enable auto-merge.", fix: "Check the repository's auto-merge settings and branch rules on GitHub.")
         case .methodUnavailable: SyncProblem(message: "This merge method is unavailable.", fix: "Choose an allowed method or check repository settings on GitHub.")
         case .noReviewers: SyncProblem(message: "No eligible reviewers found.", fix: "Open the PR on GitHub to choose a reviewer.")
+        case .accountChanged: SyncProblem(message: "Your gh account changed.", fix: "Refresh Nudge and check which GitHub account is active before trying again.")
+        case .bannerDisabled: SyncProblem(message: "Merge from banners is off.", fix: "Open the pull request in Nudge or on GitHub to merge it.")
+        case .waitingForAutoMergeRefresh: SyncProblem(message: "Auto-merge was enabled.", fix: "Refresh the list to see its current status.")
         case .changed: SyncProblem(message: "This pull request changed.", fix: "Refresh the list and check the pull request before trying again.")
         case .reviewerRejected: SyncProblem(message: "GitHub rejected the review request.", fix: "Open the PR on GitHub to check reviewer access.")
         }
@@ -77,6 +81,20 @@ enum AuthoredWriteError: Error {
 
 struct GitHubWriter {
     let client: GitHubClient
+
+    private struct Viewer: Decodable, Sendable { let login: String }
+    private struct ViewerData: Decodable, Sendable { let viewer: Viewer }
+
+    /// Returns the exact credential whose viewer was verified, so the mutation cannot pick up a different token.
+    func verifiedToken(from tokens: TokenProviding, for login: String) async throws -> String {
+        let token = try await tokens.token(refresh: true)
+        let (data, errors) = try await client.query("query WriteViewer { viewer { login } }", [:], token: token,
+                                                    as: ViewerData.self)
+        guard errors.isEmpty, data.viewer.login.caseInsensitiveCompare(login) == .orderedSame else {
+            throw AuthoredWriteError.accountChanged
+        }
+        return token
+    }
 
     private struct Input: Encodable {
         let pullRequestId: String

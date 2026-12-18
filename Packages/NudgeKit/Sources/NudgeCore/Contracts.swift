@@ -551,6 +551,7 @@ public struct NudgeIntents {
     public var snoozeAuthored: @MainActor (AuthoredRow, SnoozeOption) -> Void = { _, _ in }
     public var runFix: @MainActor (AuthoredRow, ReviewAction.ID?) -> Void = { _, _ in }
     public var merge: @MainActor (AuthoredRow, String?) -> Void = { _, _ in }
+    public var mergeFromBanner: @MainActor (AuthoredRow, AuthoredBanner.Merge) -> Void = { _, _ in }
     public var enableAutoMerge: @MainActor (AuthoredRow) -> Void = { _ in }
     public var requestReview: @MainActor (AuthoredRow) -> Void = { _ in }
     public var nudgeReviewers: @MainActor (AuthoredRow) -> Void = { _ in }
@@ -661,7 +662,7 @@ public protocol NudgeEngine: AnyObject {
     func unsnooze(_ row: PRRow)
     func mute(_ row: AuthoredRow)
     func snoozeAuthored(_ row: AuthoredRow, _ option: SnoozeOption)
-    func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?,
+    func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?, banner: AuthoredBanner.Merge?,
                        confirm: (AuthoredWriteConfirmation) async -> [WriteReviewer]?) async -> SyncProblem?
     func hide(_ row: PRRow)
     func updateSettings(_ change: (inout NudgeSettings) -> Void)

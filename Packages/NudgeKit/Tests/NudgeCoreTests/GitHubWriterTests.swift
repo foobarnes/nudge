@@ -171,20 +171,24 @@ import Testing
         }
     }
 
-    @MainActor private func controller(transport: FakeTransport, prs: [AuthoredPR]) -> (NudgeController, Store) {
+    @MainActor private func controller(transport: FakeTransport, prs: [AuthoredPR],
+                                       tokens: FakeTokens = FakeTokens()) -> (NudgeController, Store) {
         let store = Store(defaults: freshDefaults())
         var settings = NudgeSettings()
         settings.trackAuthored = true
         store.save(settings)
         let client = GitHubClient(transport: transport)
-        let controller = NudgeController(state: NudgeState(), store: store, source: .github(FakeTokens(), client))
+        let controller = NudgeController(state: NudgeState(), store: store, source: .github(tokens, client))
         controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: .now, authored: prs),
                                             viewer: "octocat", orgs: [], capped: false, notice: nil)))
         return (controller, store)
     }
 
     @MainActor @Test func cancellationDoesNotWriteOrRememberConsent() async {
-        let transport = FakeTransport { _, _, _ in throw SyncError.badResponse("unexpected mutation") }
+        let transport = FakeTransport { operation, _, _ in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            throw SyncError.badResponse("unexpected mutation")
+        }
         let (controller, store) = controller(transport: transport, prs: [pr])
         let problem = await controller.writeAuthored(.merge, row: AuthoredRow(pr: pr), method: nil) { confirmation in
             #expect(confirmation.title == "Merge #1 into main with squash?")
@@ -192,14 +196,18 @@ import Testing
             return nil
         }
         #expect(problem == nil)
-        #expect(await transport.calls.isEmpty)
+        #expect(await transport.count("WriteViewer") == 1)
+        #expect(await transport.mutationBodies.isEmpty)
         #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).isEmpty)
     }
 
     @MainActor @Test(arguments: [nil, MergeMethod.rebase] as [MergeMethod?])
     func usesDefaultOrExplicitAlternative(method: MergeMethod?) async throws {
         let id = pr.id
-        let transport = FakeTransport { _, _, _ in .data(["mergePullRequest": ["pullRequest": ["id": id, "merged": true]]]) }
+        let transport = FakeTransport { operation, _, _ in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            return .data(["mergePullRequest": ["pullRequest": ["id": id, "merged": true]]])
+        }
         let (controller, store) = controller(transport: transport, prs: [pr])
         let selected = method ?? .squash
         let problem = await controller.writeAuthored(.merge, row: AuthoredRow(pr: pr), method: method) {
@@ -214,14 +222,119 @@ import Testing
     }
 
     @MainActor @Test func scopeErrorOffersRepoScopeAndNeverRetries() async {
-        let transport = FakeTransport { _, _, _ in
-            FakeResponse(json: ["errors": [["type": "INSUFFICIENT_SCOPES", "message": "needs repo scope"]]])
+        let transport = FakeTransport { operation, _, _ in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            return FakeResponse(json: ["errors": [["type": "INSUFFICIENT_SCOPES", "message": "needs repo scope"]]])
         }
         let (controller, store) = controller(transport: transport, prs: [pr])
         let problem = await controller.writeAuthored(.merge, row: AuthoredRow(pr: pr), method: nil) { _ in [] }
         #expect(problem?.fix == "Run gh auth refresh -s repo")
         #expect(await transport.count("MergePullRequest") == 1)
         #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).isEmpty)
+    }
+
+    @MainActor @Test(arguments: [true, false])
+    func checksTokenViewerBeforeConsentAndAgainAfterConfirmation(savedConsent: Bool) async {
+        let id = pr.id
+        let tokens = FakeTokens(["initial", savedConsent ? "wrong" : "same", "wrong"])
+        let transport = FakeTransport { operation, _, token in
+            switch operation {
+            case "WriteViewer": return .data(["viewer": ["login": token == "wrong" ? "other-account" : "octocat"]])
+            case "MergePullRequest": return .data(["mergePullRequest": ["pullRequest": ["id": id, "merged": true]]])
+            default: throw SyncError.badResponse("Unexpected operation")
+            }
+        }
+        let (controller, store) = controller(transport: transport, prs: [pr], tokens: tokens)
+        if savedConsent { store.confirmWrite(.merge, login: "octocat", repo: pr.repo) }
+        var prompts = 0
+        let problem = await controller.writeAuthored(.merge, row: AuthoredRow(pr: pr), method: nil) { _ in
+            prompts += 1
+            return []
+        }
+        #expect(problem?.message == "Your gh account changed.")
+        #expect(prompts == (savedConsent ? 0 : 1))
+        #expect(await transport.count("WriteViewer") == (savedConsent ? 1 : 2))
+        #expect(await transport.count("MergePullRequest") == 0)
+        #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).contains("merge") == savedConsent)
+    }
+
+    @MainActor @Test func usesTheReverifiedTokenAfterConfirmation() async {
+        let id = pr.id
+        let tokens = FakeTokens(["initial", "old", "new"])
+        let transport = FakeTransport { operation, _, token in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            #expect(operation == "MergePullRequest")
+            #expect(token == "new")
+            return .data(["mergePullRequest": ["pullRequest": ["id": id, "merged": true]]])
+        }
+        let (controller, _) = controller(transport: transport, prs: [pr], tokens: tokens)
+        let problem = await controller.writeAuthored(.merge, row: AuthoredRow(pr: pr), method: nil) { _ in [] }
+        #expect(problem == nil)
+        #expect(await transport.count("WriteViewer") == 2)
+        #expect(await transport.count("MergePullRequest") == 1)
+    }
+
+    @MainActor @Test func rechecksBannerOptInAfterConfirmation() async throws {
+        let id = pr.id
+        let transport = FakeTransport { operation, _, _ in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            return .data(["mergePullRequest": ["pullRequest": ["id": id, "merged": true]]])
+        }
+        let (controller, store) = controller(transport: transport, prs: [pr])
+        let banner = try #require(AuthoredBanner.Merge(pr: pr))
+        controller.updateSettings { $0.allowMergeFromBanners = true }
+        var write: Task<SyncProblem?, Never>?
+        var intents = NudgeIntents()
+        intents.mergeFromBanner = { row, banner in
+            write = Task {
+                await controller.writeAuthored(.merge, row: row, method: banner.method, banner: banner) { _ in
+                    controller.updateSettings { $0.allowMergeFromBanners = false }
+                    return []
+                }
+            }
+        }
+        #expect(banner.perform(rowID: id, state: controller.state, intents: intents))
+        let task = try #require(write)
+        let problem = await task.value
+        #expect(problem?.message == "Merge from banners is off.")
+        #expect(await transport.count("MergePullRequest") == 0)
+        #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).isEmpty)
+    }
+
+    @MainActor @Test func autoMergeCanRecoverFromFailureButDoesNotRepeatAfterSuccess() async {
+        var running = pr
+        running.stage = .runningApproved
+        let id = running.id
+        let transport = FakeTransport { operation, _, token in
+            if operation == "WriteViewer" { return .data(["viewer": ["login": "octocat"]]) }
+            if token == "reject" { return FakeResponse(status: 500, json: [:]) }
+            return .data(["enablePullRequestAutoMerge": ["pullRequest": ["id": id,
+                        "autoMergeRequest": ["enabledAt": "2026-12-18T12:00:00Z"]]]])
+        }
+        let tokens = FakeTokens(["initial", "read", "reject", "read", "accept"])
+        let (controller, store) = controller(transport: transport, prs: [running], tokens: tokens)
+        func attempt() async -> SyncProblem? {
+            await controller.writeAuthored(.autoMerge, row: AuthoredRow(pr: running), method: nil) { _ in [] }
+        }
+        let failure = await attempt()
+        #expect(failure != nil)
+        #expect(store.confirmedWrites(login: "octocat", repo: pr.repo).isEmpty)
+        let staleFetch = Date.now
+        let success = await attempt()
+        #expect(success == nil)
+        func apply(fetchedAt: Date) {
+            controller.apply(.synced(SyncResult(snapshot: SyncSnapshot(prs: [], isComplete: true, fetchedAt: fetchedAt,
+                                                                       authored: [running]), viewer: "octocat",
+                                                orgs: [], capped: false, notice: nil)))
+        }
+        _ = await attempt()
+        apply(fetchedAt: staleFetch)
+        _ = await attempt()
+        #expect(await transport.count("EnablePullRequestAutoMerge") == 2)
+        apply(fetchedAt: .now)
+        let recovered = await attempt()
+        #expect(recovered == nil)
+        #expect(await transport.count("EnablePullRequestAutoMerge") == 3)
     }
 
     @MainActor @Test func bannerMergeRequiresOptInAndUnchangedReadyRow() throws {
@@ -231,9 +344,9 @@ import Testing
         state.authoredRows = [AuthoredRow(pr: pr)]
         var intents = NudgeIntents()
         var writes = 0
-        intents.merge = { row, method in
+        intents.mergeFromBanner = { row, payload in
             #expect(row.id == pr.id)
-            #expect(method == "SQUASH")
+            #expect(payload.method == .squash)
             writes += 1
         }
         #expect(!merge.perform(rowID: pr.id, state: state, intents: intents))

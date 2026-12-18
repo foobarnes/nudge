@@ -42,15 +42,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intents.dismissPill = { [weak self] in self?.pill.dismiss() }
         intents.mute = { engine.mute($0) }
         intents.snoozeAuthored = { engine.snoozeAuthored($0, $1) }
-        let write: (AuthoredWriteAction, AuthoredRow, MergeMethod?) -> Void = { action, row, method in
+        func write(_ action: AuthoredWriteAction, _ row: AuthoredRow, _ method: MergeMethod?, banner: AuthoredBanner.Merge? = nil) {
             Task { @MainActor in
                 let presenter = AuthoredWritePresenter()
-                if let problem = await engine.writeAuthored(action, row: row, method: method, confirm: presenter.confirm) {
+                if let problem = await engine.writeAuthored(action, row: row, method: method, banner: banner, confirm: presenter.confirm) {
                     await presenter.show(problem, pr: row.pr)
                 }
             }
         }
         intents.merge = { write(.merge, $0, $1.flatMap(MergeMethod.init(rawValue:))) }
+        intents.mergeFromBanner = { row, banner in write(.merge, row, banner.method, banner: banner) }
         intents.enableAutoMerge = { write(.autoMerge, $0, nil) }
         intents.requestReview = { write(.requestReview, $0, nil) }
         intents.nudgeReviewers = { write(.nudgeReviewers, $0, nil) }

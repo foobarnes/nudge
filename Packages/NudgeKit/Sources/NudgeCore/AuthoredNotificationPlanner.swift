@@ -239,10 +239,13 @@ public enum AuthoredBanner {
 
         @MainActor public func perform(rowID: String?, state: NudgeState, intents: NudgeIntents) -> Bool {
             guard state.settings.trackAuthored, state.settings.allowMergeFromBanners,
-                  let row = state.authoredRows.first(where: { $0.id == rowID }), AuthoredBanner.eligible(row),
-                  Self(pr: row.pr) == self else { return false }
-            intents.merge(row, method.rawValue)
+                  let row = state.authoredRows.first(where: { $0.id == rowID }), matches(row) else { return false }
+            intents.mergeFromBanner(row, self)
             return true
+        }
+
+        func matches(_ row: AuthoredRow) -> Bool {
+            AuthoredBanner.eligible(row) && Self(pr: row.pr) == self
         }
     }
 
