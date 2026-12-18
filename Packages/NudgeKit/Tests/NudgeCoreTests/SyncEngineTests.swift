@@ -168,6 +168,62 @@ import Testing
         #expect(await transport.count("AuthoredStates") == 1)
     }
 
+    @MainActor @Test(arguments: [false, true])
+    func disappearanceWithOpenSiblingOrSAMLStaysStaleUntilRetry(saml: Bool) async throws {
+        let poll = Mutex(0)
+        let (engine, transport) = engine(authored: true) { op, _, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: [Self.pr()]))
+            case "Teams": return .data(teamsPage([("acme", ["backend"])]))
+            case "Authored":
+                let index = poll.withLock { $0 }
+                if index == 1 { return .data(waitingPage(nodes: [])) }
+                let ready = try Self.authoredNode("ready")
+                var restricted = ready
+                restricted["id"] = "private"
+                return .data(waitingPage(nodes: index == 0 || saml ? [restricted, ready] : [ready]))
+            case "AuthoredStates":
+                let message = saml ? "Resource protected by organization SAML enforcement for the `acme` organization."
+                    : "Inaccessible"
+                return .data(["nodes": [NSNull(), ["id": "PR_512", "state": saml ? "MERGED" : "OPEN"]]], errors: [[
+                    "type": "FORBIDDEN", "path": ["nodes", 0], "message": message,
+                ]])
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { self.clock.now }, calendar: newYork)
+        controller.updateSettings { $0.trackAuthored = true; $0.authoredAlerts[.merged] = .banner }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { if $0.kind == .authored { posted.append($0) } }
+        await engine.trigger(.launch)
+        controller.apply(try #require(updates.all.last))
+        poll.withLock { $0 = 1 }
+        clock.advance(15)
+        await engine.trigger(.timer)
+        guard case let .synced(stale) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        controller.apply(.synced(stale))
+        #expect(stale.snapshot.reviewsAreComplete && stale.snapshot.prs.count == 1)
+        #expect(!stale.snapshot.authoredIsComplete)
+        #expect(stale.snapshot.authoredCappedIDs == nil)
+        #expect(stale.snapshot.authored.map(\.id) == (saml ? ["private", "PR_512"] : ["PR_512"]))
+        #expect(stale.snapshot.authored.allSatisfy { $0.stage == .ready })
+        #expect(stale.notice != nil)
+        if saml { #expect(stale.notice == SyncError.ssoProblem(org: "acme")) }
+        #expect(AuthoredBanner.reconciliation(in: controller.state) == nil)
+
+        poll.withLock { $0 = 2 }
+        clock.advance(15)
+        await engine.trigger(.timer)
+        guard case let .synced(recovered) = try #require(updates.all.last) else { Issue.record("no sync"); return }
+        controller.apply(.synced(recovered))
+        #expect(recovered.snapshot.authoredIsComplete)
+        #expect(recovered.notice == nil)
+        #expect(await transport.count("AuthoredStates") == 1)
+        #expect(posted.isEmpty)
+        #expect(controller.state.newAuthoredIDs.isEmpty)
+    }
+
     @Test func transientDisappearanceLookupKeepsLastKnownStageUntilRetry() async throws {
         let poll = Mutex(0)
         let (engine, transport) = engine(authored: true) { op, _, _ in

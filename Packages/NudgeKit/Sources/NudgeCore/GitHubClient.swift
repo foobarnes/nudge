@@ -123,6 +123,7 @@ struct GitHubClient: Sendable {
             let batch = Array(ids[start...].prefix(100))
             let (data, errors) = try await query(Self.authoredStatesQuery, variables: Variables(ids: batch), token: token,
                                                  as: PullRequestStatesData.self)
+            if let problem = Self.ssoProblem(errors) { throw SyncError.sso(problem) }
             // An inaccessible node can be null alongside valid states for other PRs in the batch.
             guard data.nodes.count == batch.count, errors.allSatisfy({ error in
                 guard error.type == "NOT_FOUND" || error.type == "FORBIDDEN",

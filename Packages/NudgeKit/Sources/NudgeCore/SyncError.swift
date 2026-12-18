@@ -7,6 +7,7 @@ enum SyncError: Error, Hashable, Sendable {
     case unauthorized
     case rateLimited(until: Date?)
     case insufficientScopes
+    case sso(SyncProblem)
     case offline
     case badResponse(String)
 
@@ -21,6 +22,8 @@ enum SyncError: Error, Hashable, Sendable {
                 ?? "Rate limited by GitHub.", fix: nil)
         case .insufficientScopes:
             SyncProblem(message: "Your gh login can't read team membership.", fix: "Run gh auth refresh -s read:org")
+        case let .sso(problem):
+            problem
         case .offline:
             SyncProblem(message: "Can't reach GitHub.", fix: nil)
         case let .badResponse(detail):

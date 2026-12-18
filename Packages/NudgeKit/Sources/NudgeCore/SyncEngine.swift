@@ -187,13 +187,23 @@ actor SyncEngine {
                 if result.isComplete && !open.isEmpty {
                     let states = try await client.fetchState(ids: open.map(\.id), token: token)
                     let mergedAt = now()
-                    prs += open.filter { states[$0.id] == "MERGED" }.map { $0.markingMerged(at: mergedAt) }
-                } else if !result.isComplete {
-                    if cache.cappedIDs == nil { prs += open }
-                    if cache.notice == nil {
-                        let message = result.capped ? "Some of your PRs may be missing." : "Some of your PRs could not be refreshed."
-                        cache.notice = SyncProblem(message: message, fix: nil)
+                    for pr in open {
+                        switch states[pr.id] {
+                        case "MERGED": prs.append(pr.markingMerged(at: mergedAt))
+                        case "OPEN":
+                            // The state lookup confirms existence but cannot refresh checks or reviews.
+                            prs.append(pr)
+                            cache.isComplete = false
+                        case "CLOSED", nil: break
+                        default: throw SyncError.badResponse("authored PR state lookup")
+                        }
                     }
+                } else if !result.isComplete, cache.cappedIDs == nil {
+                    prs += open
+                }
+                if !cache.isComplete, cache.notice == nil {
+                    let message = result.capped ? "Some of your PRs may be missing." : "Some of your PRs could not be refreshed."
+                    cache.notice = SyncProblem(message: message, fix: nil)
                 }
                 cache.prs = prs
                 cache.retryAt = nil
@@ -201,8 +211,12 @@ actor SyncEngine {
                 let error = error as? SyncError ?? .offline
                 cache.isComplete = false
                 cache.cappedIDs = nil
-                cache.notice = SyncProblem(message: "Your PRs could not be refreshed. \(error.problem.message)",
-                                           fix: error.problem.fix)
+                if case let .sso(problem) = error {
+                    cache.notice = problem
+                } else {
+                    cache.notice = SyncProblem(message: "Your PRs could not be refreshed. \(error.problem.message)",
+                                               fix: error.problem.fix)
+                }
                 if case let .rateLimited(until) = error {
                     cache.retryAt = until ?? now().addingTimeInterval(Self.backoff[0])
                 }
