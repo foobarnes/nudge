@@ -52,6 +52,7 @@ enum Scene: String, CaseIterable, Identifiable {
     case pillTwin, pillStacked, pillStackedBottom, pillYoursOnly, pillYoursReady, pillYoursNew, pillYoursHover,
          pillTwinOffHours, pillYoursAllClear, pillYoursReplay, settingsGeneralYourPRs
     case settingsListFilters
+    case rowAuthoredMerging, rowAuthoredAutoMergeMethods, settingsNotificationsYourPRsMerge
 
     var id: String { rawValue }
 
@@ -59,7 +60,7 @@ enum Scene: String, CaseIterable, Identifiable {
         switch self {
         case .rowAuthoredRest, .rowAuthoredHovered, .rowAuthoredDetail, .rowAuthoredActions, .stageLanguage,
              .hoverCardAuthored, .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody, .dropdownAll, .dropdownYourPRs, .pillExpandedAll, .pillExpandedYourPRs,
-             .settingsListYourPRs, .settingsListFilters: true
+             .settingsListYourPRs, .settingsListFilters, .rowAuthoredMerging, .rowAuthoredAutoMergeMethods: true
         default: false
         }
     }
@@ -88,6 +89,8 @@ enum Scene: String, CaseIterable, Identifiable {
         case .rowAuthoredRest, .rowAuthoredHovered: CGSize(width: 500, height: 200)
         case .rowAuthoredDetail: CGSize(width: 500, height: 330)
         case .rowAuthoredActions: CGSize(width: 500, height: 520)
+        case .rowAuthoredMerging: CGSize(width: 500, height: 260)
+        case .rowAuthoredAutoMergeMethods: CGSize(width: 500, height: 300)
         case .stageLanguage: CGSize(width: 700, height: 540)
         case .hoverCardAuthored: CGSize(width: 460, height: 330)
         case .hoverCardAuthoredOverflow, .hoverCardAuthoredLongBody: CGSize(width: 460, height: 490)
@@ -305,6 +308,24 @@ struct GalleryView: View {
                     AuthoredGalleryViews.row(samples[index], state: state, intents: intents, revealed: true)
                 }
             }
+        case .rowAuthoredAutoMergeMethods:
+            let row = SampleRows.autoMergeMethodChoice(now: .now)
+            VStack(alignment: .trailing, spacing: 6) {
+                glassPanel { AuthoredGalleryViews.row(row, state: state, intents: intents, revealed: true) }
+                glassCard { AuthoredGalleryViews.rowActionMenu(row, state: state, intents: intents) }
+                    .fixedSize()
+            }
+            .padding(24)
+        case .rowAuthoredMerging:
+            let ready = samples[2]
+            let merging = Self.authoredState()
+            let merged = samples.last { $0.pr.stage == .merged }
+            let _ = merging.authoredWrites[ready.id] = .merge
+            glassPanel {
+                AuthoredGalleryViews.row(ready, state: state, intents: intents, revealed: false)
+                AuthoredGalleryViews.row(ready, state: merging, intents: intents, revealed: false)
+                if let merged { AuthoredGalleryViews.row(merged, state: state, intents: intents, revealed: false) }
+            }
         case .stageLanguage:
             glassCard { AuthoredGalleryViews.stageSheet() }.padding(24)
         case .hoverCardAuthored:
@@ -380,7 +401,7 @@ struct GalleryView: View {
             glassCard { GalleryViews.workTimePopover(state: state) }.padding(24)
         case .snoozeMenu:
             glassCard { GalleryViews.snoozeMenu(state: state, intents: intents) }.padding(24)
-        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules:
+        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules, .settingsNotificationsYourPRsMerge:
             GalleryViews.authoredNotificationSettings(state: state, intents: intents,
                                                       rules: scene == .settingsNotificationsYourPRsRules)
                 .id(scene).padding(24)
@@ -547,8 +568,9 @@ struct GalleryView: View {
             case .settingsAboutAvailable: .available(version: "0.5.0")
             default: .failed(message: "Couldn't reach GitHub. Check your connection.")
             }
-        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules:
+        case .settingsNotificationsYourPRs, .settingsNotificationsYourPRsRules, .settingsNotificationsYourPRsMerge:
             s = GalleryViews.authoredNotificationState(now: Date(timeIntervalSince1970: 1_797_526_800))
+            s.settings.allowMergeFromBanners = scene == .settingsNotificationsYourPRsMerge
         default: s = .sample(.mixed)
         }
         return s

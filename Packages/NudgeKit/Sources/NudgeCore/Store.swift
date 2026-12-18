@@ -72,6 +72,16 @@ struct Store {
         save(suppression, "state.authoredMutes")
     }
 
+    func confirmedWrites(login: String, repo: String) -> Set<String> {
+        load("state.\(login.lowercased()).writeConfirmations.\(repo.lowercased())") ?? []
+    }
+
+    func confirmWrite(_ action: AuthoredWriteAction, login: String, repo: String) {
+        var confirmed = confirmedWrites(login: login, repo: repo)
+        confirmed.insert(action.rawValue)
+        save(confirmed, "state.\(login.lowercased()).writeConfirmations.\(repo.lowercased())")
+    }
+
     private func load<T: Decodable>(_ key: String) -> T? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }

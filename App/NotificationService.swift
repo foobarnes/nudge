@@ -15,6 +15,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated static let reviewCategory = "REVIEW_REQUEST"
     nonisolated static let authoredCategory = "YOUR_PR"
+    nonisolated private static let authoredReadyCategory = "YOUR_PR_READY"
+    nonisolated private static let mergeKey = "authoredMerge"
     nonisolated private static let authoredSummaryCategory = "YOUR_PR_SUMMARY"
     nonisolated private static let rowKey = "rowID"
     nonisolated private static let urlKey = "url"
@@ -52,7 +54,12 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationAction(identifier: AuthoredBanner.Action.snoozeTomorrow.rawValue, title: "Snooze until tomorrow"),
         ], intentIdentifiers: [])
         let summary = UNNotificationCategory(identifier: Self.authoredSummaryCategory, actions: [open], intentIdentifiers: [])
-        center.setNotificationCategories([review, authored, summary])
+        let merge = UNNotificationAction(identifier: AuthoredBanner.Merge.actionID, title: "Merge", options: [.foreground])
+        let ready = UNNotificationCategory(identifier: Self.authoredReadyCategory,
+                                           actions: [merge] + authored.actions.filter {
+                                               $0.identifier != AuthoredBanner.Action.runActions.rawValue
+                                           }, intentIdentifiers: [])
+        center.setNotificationCategories([review, authored, ready, summary])
     }
 
     func connect(engine: NudgeEngine, intents: NudgeIntents) {
@@ -76,12 +83,18 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = planned.title
         content.body = planned.body
+        let bannerMerge = state.settings.allowMergeFromBanners ? planned.bannerMerge : nil
         switch planned.kind {
         case .newRequest, .redReminder:
             content.categoryIdentifier = Self.reviewCategory
             content.sound = .default
         case .authored:
-            content.categoryIdentifier = planned.rowID == nil ? Self.authoredSummaryCategory : Self.authoredCategory
+            if let bannerMerge {
+                content.categoryIdentifier = Self.authoredReadyCategory
+                content.body += "\nMerge method: \(bannerMerge.method.label)"
+            } else {
+                content.categoryIdentifier = planned.rowID == nil ? Self.authoredSummaryCategory : Self.authoredCategory
+            }
             content.sound = .default
         case .authProblem, .actionFailed:
             break
@@ -90,6 +103,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         info[Self.rowKey] = planned.rowID
         info[Self.urlKey] = planned.url?.absoluteString
         if !planned.authoredStages.isEmpty { info[Self.stagesKey] = planned.authoredStages.mapValues(\.rawValue) }
+        if let bannerMerge { info[Self.mergeKey] = try? JSONEncoder().encode(bannerMerge) }
         content.userInfo = info
         // Identifier = request key, so a repeat post replaces the banner instead of stacking.
         center.add(UNNotificationRequest(identifier: planned.id, content: content, trigger: nil))
@@ -147,7 +161,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated private static func isAuthoredCategory(_ category: String) -> Bool {
-        category == authoredCategory || category == authoredSummaryCategory
+        category == authoredCategory || category == authoredReadyCategory || category == authoredSummaryCategory
     }
 
     nonisolated private static func authoredTargets(_ info: [AnyHashable: Any]) -> [String: Stage] {
@@ -196,7 +210,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         let rowID = info[Self.rowKey] as? String
         let url = (info[Self.urlKey] as? String).flatMap(URL.init(string:))
         if Self.isAuthoredCategory(content.categoryIdentifier) {
-            await handleAuthored(action: action, rowID: rowID, url: url, stages: Self.authoredTargets(info))
+            let merge = (info[Self.mergeKey] as? Data).flatMap { try? JSONDecoder().decode(AuthoredBanner.Merge.self, from: $0) }
+            await handleAuthored(action: action, rowID: rowID, url: url, stages: Self.authoredTargets(info), merge: merge)
         } else {
             let text = (response as? UNTextInputNotificationResponse)?.userText
             await handle(action: action, rowID: rowID, url: url, text: text)
@@ -222,7 +237,13 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func handleAuthored(action: String, rowID: String?, url: URL?, stages: [String: Stage]) {
+    private func handleAuthored(action: String, rowID: String?, url: URL?, stages: [String: Stage], merge: AuthoredBanner.Merge?) {
+        if action == AuthoredBanner.Merge.actionID {
+            if merge?.perform(rowID: rowID, state: state, intents: intents) != true {
+                alert(title: "Couldn't merge from this banner", body: "Open the PR to check its current status.", url: url)
+            }
+            return
+        }
         if action == UNNotificationDefaultActionIdentifier || action == Action.open.rawValue {
             if let url { NSWorkspace.shared.open(url) }
             else { intents.openDropdown() }

@@ -472,6 +472,7 @@ public final class NudgeState {
     public var rows: [PRRow] = []              // visible, sorted oldest-first
     public var snoozedRows: [PRRow] = []
     public var authoredRows: [AuthoredRow] = []
+    public var authoredWrites: [String: AuthoredWriteAction] = [:]
     public var authoredIsComplete = true
     public internal(set) var authoredIsLoading = false
     public internal(set) var hasHiddenAuthoredRows = false
@@ -550,7 +551,8 @@ public struct NudgeIntents {
     public var snoozeAuthored: @MainActor (AuthoredRow, SnoozeOption) -> Void = { _, _ in }
     public var runFix: @MainActor (AuthoredRow, ReviewAction.ID?) -> Void = { _, _ in }
     public var merge: @MainActor (AuthoredRow, String?) -> Void = { _, _ in }
-    public var enableAutoMerge: @MainActor (AuthoredRow) -> Void = { _ in }
+    public var mergeFromBanner: @MainActor (AuthoredRow, AuthoredBanner.Merge) -> Void = { _, _ in }
+    public var enableAutoMerge: @MainActor (AuthoredRow, MergeMethod?) -> Void = { _, _ in }
     public var requestReview: @MainActor (AuthoredRow) -> Void = { _ in }
     public var nudgeReviewers: @MainActor (AuthoredRow) -> Void = { _ in }
     public var setChecksForUpdatesAutomatically: @MainActor (Bool) -> Void = { _ in }
@@ -582,10 +584,12 @@ public struct PlannedNotification: Hashable, Sendable {
     public let url: URL?
     /// Each authored PR this banner describes, with the stage that made it relevant.
     public let authoredStages: [String: Stage]
+    public let bannerMerge: AuthoredBanner.Merge?
     public init(id: String, kind: Kind, title: String, body: String, rowID: String?, url: URL?,
-                authoredStages: [String: Stage] = [:]) {
+                authoredStages: [String: Stage] = [:], bannerMerge: AuthoredBanner.Merge? = nil) {
         self.id = id; self.kind = kind; self.title = title; self.body = body; self.rowID = rowID; self.url = url
         self.authoredStages = authoredStages
+        self.bannerMerge = bannerMerge
     }
 }
 
@@ -658,6 +662,8 @@ public protocol NudgeEngine: AnyObject {
     func unsnooze(_ row: PRRow)
     func mute(_ row: AuthoredRow)
     func snoozeAuthored(_ row: AuthoredRow, _ option: SnoozeOption)
+    func writeAuthored(_ action: AuthoredWriteAction, row: AuthoredRow, method: MergeMethod?, banner: AuthoredBanner.Merge?,
+                       confirm: (AuthoredWriteConfirmation) async -> [WriteReviewer]?) async -> SyncProblem?
     func hide(_ row: PRRow)
     func updateSettings(_ change: (inout NudgeSettings) -> Void)
     /// Records that the notification for `rowID` was acted on (e.g. snoozed from the banner).

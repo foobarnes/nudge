@@ -191,12 +191,40 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
         let nameWithOwner: String
         let autoMergeAllowed: Bool?
         let viewerDefaultMergeMethod: String?
+        let squashMergeAllowed: Bool?
+        let mergeCommitAllowed: Bool?
+        let rebaseMergeAllowed: Bool?
+
+        var mergeMethods: [MergeMethod] {
+            var methods: [MergeMethod] = []
+            if squashMergeAllowed == true { methods.append(.squash) }
+            if mergeCommitAllowed == true { methods.append(.merge) }
+            if rebaseMergeAllowed == true { methods.append(.rebase) }
+            if squashMergeAllowed == nil, mergeCommitAllowed == nil, rebaseMergeAllowed == nil,
+               let viewerDefaultMergeMethod, let method = MergeMethod(rawValue: viewerDefaultMergeMethod) {
+                methods.append(method)
+            }
+            return methods
+        }
     }
 
     struct ReviewerRequest: Decodable, Sendable {
         struct Target: Decodable, Sendable {
             let __typename: String
+            let id: String?
             let login: String?
+
+            var writeReviewer: WriteReviewer? {
+                guard let id else { return nil }
+                switch __typename {
+                case "User": return login.map { WriteReviewer(id: id, name: $0, kind: .user) }
+                case "Bot": return login.map { WriteReviewer(id: id, name: $0, kind: .bot) }
+                case "Team":
+                    guard let org = organization?.login, let slug else { return nil }
+                    return WriteReviewer(id: id, name: "\(org)/\(slug)", kind: .team)
+                default: return nil
+                }
+            }
             let slug: String?
             let organization: LoginNode?
         }
@@ -257,6 +285,7 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
     let createdAt: Date
     let headRefName: String
     let baseRefName: String
+    let headRefOid: String?
     let additions: Int?
     let deletions: Int?
     let changedFiles: Int?

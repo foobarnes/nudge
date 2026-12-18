@@ -273,7 +273,9 @@ struct AuthoredRowView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onHover { textHovered = $0 }
-                StageChip(pr: pr, stale: !state.authoredIsComplete).onHover { chipHovered = $0 }
+                StageChip(pr: pr, stale: !state.authoredIsComplete,
+                          merging: state.authoredWrites[pr.id] == .merge && pr.stage != .merged)
+                    .onHover { chipHovered = $0 }
             }
             .foregroundStyle(Tokens.Palette.text)
             // The height of a review row's first line (its 18pt timer), so both lanes keep one row rhythm.
@@ -352,7 +354,7 @@ struct AuthoredRowView: View {
 
     private var actions: some View {
         HStack(spacing: 10) {
-            if let action = pr.primaryAction {
+            if let action = pr.primaryAction, state.authoredWrites[pr.id] == nil {
                 SplitIconMenuButton(symbol: action.symbol, label: action.label, menuLabel: "More actions", role: .accent) {
                     act { perform(action) }
                 } menu: {
@@ -385,7 +387,7 @@ struct AuthoredRowView: View {
     }
 }
 
-/// The split button's menu on a PR of yours: each matching Fix my PR action alone, then Open and Copy link.
+/// The split button's menu: matching Fix my PR actions or merge methods, then Open and Copy Link.
 struct AuthoredActionMenu: View {
     let row: AuthoredRow
     let state: NudgeState
@@ -402,21 +404,39 @@ struct AuthoredActionMenu: View {
             if fixes.isEmpty { Text("No Fix my PR actions yet") }
             Divider()
         }
+        if let action = row.pr.primaryAction {
+            let methods = Self.alternativeMethods(for: row.pr)
+            ForEach(methods, id: \.self) { method in
+                let title = "Merge with \(method.label.lowercased())"
+                Button(action == .mergeWhenChecksPass ? "\(title) when checks pass" : title) {
+                    act { Self.perform(action, row: row, intents: intents, method: method, open: open) }
+                }
+            }
+            if !methods.isEmpty { Divider() }
+        }
         Button { act(open) } label: { Label("Open on GitHub", systemImage: "arrow.up.right") }
         Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(row.pr.url.absoluteString, forType: .string) } label: {
             Label("Copy Link", systemImage: "link")
         }
     }
 
-    /// The stage's primary action through the intent it belongs to. Fix actions and writes are wired by later
-    /// phases; until then their intents do nothing.
-    @MainActor static func perform(_ action: AuthoredAction, row: AuthoredRow, intents: NudgeIntents, open: () -> Void) {
+    static func alternativeMethods(for pr: AuthoredPR) -> [MergeMethod] {
+        switch pr.primaryAction {
+        case .merge: break
+        case .mergeWhenChecksPass where pr.autoMergeAllowed && !pr.autoMergeEnabled: break
+        default: return []
+        }
+        return pr.mergeMethods.filter { $0 != pr.selectedMergeMethod }
+    }
+
+    @MainActor static func perform(_ action: AuthoredAction, row: AuthoredRow, intents: NudgeIntents,
+                                   method: MergeMethod? = nil, open: () -> Void) {
         switch action {
         case .fixChecks, .addressFeedback, .addressComments, .resolveConflicts: intents.runFix(row, nil)
         case .requestReview: intents.requestReview(row)
         case .nudgeReviewers: intents.nudgeReviewers(row)
-        case .merge: intents.merge(row, nil)
-        case .mergeWhenChecksPass: intents.enableAutoMerge(row)
+        case .merge: intents.merge(row, method?.rawValue)
+        case .mergeWhenChecksPass: intents.enableAutoMerge(row, method)
         case .open: open()
         }
     }
