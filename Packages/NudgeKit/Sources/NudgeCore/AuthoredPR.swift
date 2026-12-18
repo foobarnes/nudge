@@ -89,6 +89,16 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let autoMergeAllowed: Bool
     public let autoMergeEnabled: Bool
     public let defaultMergeMethod: String?
+    public let mergeMethods: [MergeMethod]
+    let headOID: String?
+    let requestedReviewers: [WriteReviewer]
+
+    public var selectedMergeMethod: MergeMethod? {
+        if let defaultMergeMethod, let method = MergeMethod(rawValue: defaultMergeMethod), mergeMethods.contains(method) {
+            return method
+        }
+        return mergeMethods.first
+    }
 
     public init(prID: String, repo: String, title: String, headRef: String, baseRef: String, number: Int, url: URL,
                 createdAt: Date, stage: Stage, stageSince: Date? = nil, track: Track = Track(),
@@ -97,7 +107,8 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
                 actionFeedback: String? = nil, labels: [String] = [], diff: DiffStat? = nil,
                 isDraft: Bool = false, autoMergeAllowed: Bool = false,
                 autoMergeEnabled: Bool = false, defaultMergeMethod: String? = nil, githubReportsMergeBlocked: Bool = false,
-                notificationReview: NotificationReview? = nil) {
+                notificationReview: NotificationReview? = nil, mergeMethods: [MergeMethod]? = nil,
+                headOID: String? = nil, requestedReviewers: [WriteReviewer] = []) {
         self.prID = prID
         self.repo = repo
         self.title = title
@@ -124,6 +135,9 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
         self.autoMergeAllowed = autoMergeAllowed
         self.autoMergeEnabled = autoMergeEnabled
         self.defaultMergeMethod = defaultMergeMethod
+        self.mergeMethods = mergeMethods ?? defaultMergeMethod.flatMap(MergeMethod.init(rawValue:)).map { [$0] } ?? []
+        self.headOID = headOID
+        self.requestedReviewers = requestedReviewers
     }
 
     public var owner: String { String(repo.split(separator: "/").first ?? "") }

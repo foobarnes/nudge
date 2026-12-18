@@ -42,6 +42,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intents.dismissPill = { [weak self] in self?.pill.dismiss() }
         intents.mute = { engine.mute($0) }
         intents.snoozeAuthored = { engine.snoozeAuthored($0, $1) }
+        let write: (AuthoredWriteAction, AuthoredRow, MergeMethod?) -> Void = { action, row, method in
+            Task { @MainActor in
+                let presenter = AuthoredWritePresenter()
+                if let problem = await engine.writeAuthored(action, row: row, method: method, confirm: presenter.confirm) {
+                    await presenter.show(problem, pr: row.pr)
+                }
+            }
+        }
+        intents.merge = { write(.merge, $0, $1.flatMap(MergeMethod.init(rawValue:))) }
+        intents.enableAutoMerge = { write(.autoMerge, $0, nil) }
+        intents.requestReview = { write(.requestReview, $0, nil) }
+        intents.nudgeReviewers = { write(.nudgeReviewers, $0, nil) }
         intents.checkForUpdates = { [updater] in updater?.checkForUpdateInformation() }
         intents.installUpdate = { [updater] in updater?.checkForUpdates() }
         intents.skipUpdate = { [updater] in updater?.skipAvailableUpdate() }

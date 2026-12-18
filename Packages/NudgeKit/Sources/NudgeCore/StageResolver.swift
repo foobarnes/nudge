@@ -98,7 +98,9 @@ enum StageResolver {
             labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
             isDraft: node.isDraft, autoMergeAllowed: node.repository.autoMergeAllowed ?? false,
             autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod,
-            githubReportsMergeBlocked: node.mergeStateStatus == "BLOCKED", notificationReview: attribution)
+            githubReportsMergeBlocked: node.mergeStateStatus == "BLOCKED", notificationReview: attribution,
+            mergeMethods: node.repository.mergeMethods, headOID: node.headRefOid,
+            requestedReviewers: (node.reviewRequests?.nodes ?? []).compactMap { $0?.requestedReviewer?.writeReviewer })
     }
 
     private struct SubmittedReview {

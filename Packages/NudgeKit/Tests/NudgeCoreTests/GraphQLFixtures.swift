@@ -78,6 +78,7 @@ actor FakeTransport: GraphQLTransport {
     typealias Handler = @Sendable (_ operation: String, _ variables: [String: String], _ token: String) throws -> FakeResponse
     private let handler: Handler
     private(set) var calls: [(operation: String, variables: [String: String])] = []
+    private(set) var mutationBodies: [Data] = []
     private var paused = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -100,6 +101,7 @@ actor FakeTransport: GraphQLTransport {
         let variables = (body["variables"] as? JSON ?? [:]).compactMapValues { $0 as? String }
         let token = request.value(forHTTPHeaderField: "Authorization")!.replacingOccurrences(of: "bearer ", with: "")
         calls.append((operation, variables))
+        if query.hasPrefix("mutation "), let body = request.httpBody { mutationBodies.append(body) }
         if operation == "Waiting", paused { await withCheckedContinuation { waiters.append($0) } }
         let response = try handler(operation, variables, token)
         let http = HTTPURLResponse(url: request.url!, statusCode: response.status, httpVersion: nil,

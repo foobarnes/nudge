@@ -162,7 +162,7 @@ struct AuthoredNotificationPlanner {
             let body = "\(pr.repo)#\(pr.number) · \(pr.title)"
             return PlannedNotification(id: "authored-\(pr.id)-\(pr.stage.rawValue)", kind: .authored, title: title,
                                        body: detail.map { body + "\n" + $0 } ?? body, rowID: pr.id, url: pr.url,
-                                       authoredStages: [pr.id: pr.stage])
+                                       authoredStages: [pr.id: pr.stage], bannerMerge: AuthoredBanner.Merge(pr: pr))
         }
     }
 
@@ -224,6 +224,28 @@ struct AuthoredNotificationPlanner {
 
 /// Validates actions against current authored rows, including banners that outlive a stage or account change.
 public enum AuthoredBanner {
+    public struct Merge: Codable, Hashable, Sendable {
+        public static let actionID = "MERGE_AUTHORED"
+        let headOID: String?
+        let baseRef: String
+        public let method: MergeMethod
+
+        init?(pr: AuthoredPR) {
+            guard pr.stage == .ready, !pr.githubReportsMergeBlocked, let method = pr.selectedMergeMethod else { return nil }
+            headOID = pr.headOID
+            baseRef = pr.baseRef
+            self.method = method
+        }
+
+        @MainActor public func perform(rowID: String?, state: NudgeState, intents: NudgeIntents) -> Bool {
+            guard state.settings.trackAuthored, state.settings.allowMergeFromBanners,
+                  let row = state.authoredRows.first(where: { $0.id == rowID }), AuthoredBanner.eligible(row),
+                  Self(pr: row.pr) == self else { return false }
+            intents.merge(row, method.rawValue)
+            return true
+        }
+    }
+
     public enum Action: String, Sendable {
         case runActions = "RUN_AUTHORED_ACTIONS"
         case mute = "MUTE_AUTHORED"

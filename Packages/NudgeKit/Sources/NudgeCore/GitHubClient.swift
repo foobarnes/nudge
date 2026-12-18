@@ -178,8 +178,10 @@ struct GitHubClient: Sendable {
         try await self.query(query, variables: variables, token: token, as: type)
     }
 
-    private func query<D: Decodable & Sendable, Variables: Encodable>(
-        _ query: String, variables: Variables, token: String, as type: D.Type
+    struct Rejection: Error { let message: String }
+
+    func query<D: Decodable & Sendable, Variables: Encodable>(
+        _ query: String, variables: Variables, token: String, as type: D.Type, mutation: Bool = false
     ) async throws -> (D, [GraphQLError]) {
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 20)
         request.httpMethod = "POST"
@@ -189,7 +191,10 @@ struct GitHubClient: Sendable {
 
         let data: Data, response: HTTPURLResponse
         do {
+            try Task.checkCancellation()
             (data, response) = try await transport.send(request)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as SyncError {
             throw error
         } catch {
@@ -202,6 +207,10 @@ struct GitHubClient: Sendable {
         case 403, 429:
             if let limit = rateLimit(response) { throw SyncError.rateLimited(until: limit.until) }
             if response.statusCode == 429 { throw SyncError.rateLimited(until: nil) }
+            if mutation, let scopes = response.value(forHTTPHeaderField: "x-oauth-scopes"),
+               !scopes.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces) == "repo" }) {
+                throw SyncError.insufficientScopes
+            }
             throw SyncError.badResponse("HTTP \(response.statusCode)")
         default: throw SyncError.badResponse("HTTP \(response.statusCode)")
         }
@@ -217,6 +226,7 @@ struct GitHubClient: Sendable {
             throw SyncError.rateLimited(until: rateLimit(response)?.until ?? reset.map(Date.init(timeIntervalSince1970:)))
         }
         if errors.contains(where: { $0.type == "INSUFFICIENT_SCOPES" }) { throw SyncError.insufficientScopes }
+        if mutation, let error = errors.first { throw Rejection(message: error.message) }
         guard let payload = body.data else { throw SyncError.badResponse(errors.first?.message ?? "no data") }
         return (payload, errors)
     }
@@ -270,14 +280,14 @@ struct GitHubClient: Sendable {
       search(query: "is:open is:pr archived:false author:@me", type: ISSUE, first: 30, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes { ... on PullRequest {
-          id number title url isDraft createdAt headRefName baseRefName additions deletions changedFiles
-          repository { nameWithOwner autoMergeAllowed viewerDefaultMergeMethod }
+          id number title url isDraft createdAt headRefName headRefOid baseRefName additions deletions changedFiles
+          repository { nameWithOwner autoMergeAllowed viewerDefaultMergeMethod squashMergeAllowed rebaseMergeAllowed mergeCommitAllowed }
           labels(first: 10) { nodes { name } }
           reviewDecision mergeable mergeStateStatus
           autoMergeRequest { enabledAt }
           reviewRequests(first: 20) { nodes { requestedReviewer {
-            __typename ... on User { login } ... on Bot { login } ... on Mannequin { login }
-            ... on Team { slug organization { login } }
+            __typename ... on User { id login } ... on Bot { id login } ... on Mannequin { login }
+            ... on Team { id slug organization { login } }
           } } }
           latestReviews(first: 20) { nodes { author { login } state submittedAt bodyText comments(first: 1) { totalCount nodes { bodyText } } } }
           commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state

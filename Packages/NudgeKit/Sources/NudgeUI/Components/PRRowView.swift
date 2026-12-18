@@ -273,7 +273,9 @@ struct AuthoredRowView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onHover { textHovered = $0 }
-                StageChip(pr: pr, stale: !state.authoredIsComplete).onHover { chipHovered = $0 }
+                StageChip(pr: pr, stale: !state.authoredIsComplete,
+                          merging: state.authoredWrites[pr.id] == .merge && pr.stage != .merged)
+                    .onHover { chipHovered = $0 }
             }
             .foregroundStyle(Tokens.Palette.text)
             // The height of a review row's first line (its 18pt timer), so both lanes keep one row rhythm.
@@ -352,7 +354,7 @@ struct AuthoredRowView: View {
 
     private var actions: some View {
         HStack(spacing: 10) {
-            if let action = pr.primaryAction {
+            if let action = pr.primaryAction, state.authoredWrites[pr.id] == nil {
                 SplitIconMenuButton(symbol: action.symbol, label: action.label, menuLabel: "More actions", role: .accent) {
                     act { perform(action) }
                 } menu: {
@@ -402,14 +404,19 @@ struct AuthoredActionMenu: View {
             if fixes.isEmpty { Text("No Fix my PR actions yet") }
             Divider()
         }
+        if row.pr.stage == .ready {
+            ForEach(row.pr.mergeMethods.filter { $0 != row.pr.selectedMergeMethod }, id: \.self) { method in
+                Button("Merge with \(method.label.lowercased())") { act { intents.merge(row, method.rawValue) } }
+            }
+            if row.pr.mergeMethods.count > 1 { Divider() }
+        }
         Button { act(open) } label: { Label("Open on GitHub", systemImage: "arrow.up.right") }
         Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(row.pr.url.absoluteString, forType: .string) } label: {
             Label("Copy Link", systemImage: "link")
         }
     }
 
-    /// The stage's primary action through the intent it belongs to. Fix actions and writes are wired by later
-    /// phases; until then their intents do nothing.
+    /// Dispatch the stage's primary action through its intent.
     @MainActor static func perform(_ action: AuthoredAction, row: AuthoredRow, intents: NudgeIntents, open: () -> Void) {
         switch action {
         case .fixChecks, .addressFeedback, .addressComments, .resolveConflicts: intents.runFix(row, nil)

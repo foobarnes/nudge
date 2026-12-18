@@ -12,24 +12,27 @@ struct StageChip: View {
     var explains = true
     /// The last authored sync failed: the stage is the last one known, so it goes grey like a stale timer.
     var stale = false
+    var merging = false
 
     var body: some View {
-        let tone = stale ? .grey : Tokens.StageColor.tone(pr.stage)
+        let tone: Tokens.StageColor.Tone = merging ? .blue : stale ? .grey : Tokens.StageColor.tone(pr.stage)
+        let label = merging ? "Merging" : pr.stageLabel
+        let tooltip = merging ? "GitHub is merging this pull request" : pr.stageTooltip
         let chip = HStack(spacing: 5) {
-            Glyph(name: pr.stage.symbol, size: 11).font(.system(size: 10, weight: .semibold))
-            Text(verbatim: pr.stageLabel).font(Tokens.Typo.chip).monospacedDigit()
+            Glyph(name: merging ? Glyph.merge : pr.stage.symbol, size: 11).font(.system(size: 10, weight: .semibold))
+            Text(verbatim: label).font(Tokens.Typo.chip).monospacedDigit()
                 .contentTransition(.numericText())
         }
         .foregroundStyle(Tokens.StageColor.text(tone))
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(Tokens.StageColor.fill(tone), in: RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous))
         .fixedSize()
-        .motion(Motion.roll, value: pr.stageLabel)
+        .motion(Motion.roll, value: label)
         .motion(Motion.crossfade, value: pr.stage)
         .motion(Motion.tint, value: stale)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(stale ? "\(pr.stageTooltip), as of the last sync" : pr.stageTooltip)
-        if explains { chip.tooltip(pr.stageTooltip) } else { chip }
+        .accessibilityLabel(stale && !merging ? "\(tooltip), as of the last sync" : tooltip)
+        if explains { chip.tooltip(tooltip) } else { chip }
     }
 }
 
