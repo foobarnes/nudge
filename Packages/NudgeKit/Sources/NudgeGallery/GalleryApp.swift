@@ -48,6 +48,9 @@ enum Scene: String, CaseIterable, Identifiable {
     // Phase 4 Notifications gallery scenes.
     case settingsNotificationsYourPRs, settingsNotificationsYourPRsRules
     case settingsActionsFix, settingsActionsFixNarrow
+    // Your PRs · Phase 3 (pills). Replay drives local state only, including a second cue for the same unread PR.
+    case pillTwin, pillStacked, pillStackedBottom, pillYoursOnly, pillYoursReady, pillYoursNew, pillYoursHover,
+         pillTwinOffHours, pillYoursAllClear, pillYoursReplay, settingsGeneralYourPRs
 
     var id: String { rawValue }
 
@@ -67,7 +70,7 @@ enum Scene: String, CaseIterable, Identifiable {
     var anchor: Alignment {
         switch self {
         case .morphTopLeading: .topLeading
-        case .morphBottomTrailing: .bottomTrailing
+        case .morphBottomTrailing, .pillStackedBottom: .bottomTrailing
         case .morphBottomLeading, .pillExpandedBottom: .bottomLeading
         default: .topTrailing
         }
@@ -80,6 +83,7 @@ enum Scene: String, CaseIterable, Identifiable {
 
     var size: CGSize {
         switch self {
+        case .pillYoursHover: CGSize(width: 540, height: 180)
         case .rowAuthoredRest, .rowAuthoredHovered: CGSize(width: 500, height: 200)
         case .rowAuthoredDetail: CGSize(width: 500, height: 330)
         case .rowAuthoredActions: CGSize(width: 500, height: 520)
@@ -110,7 +114,7 @@ enum Scene: String, CaseIterable, Identifiable {
     var wallpaperIsDark: Bool {
         if ProcessInfo.processInfo.arguments.contains("-dark") { return true }
         return switch self {
-        case .pillOffHours: true
+        case .pillOffHours, .pillTwinOffHours: true
         default: isSettings
         }
     }
@@ -142,6 +146,7 @@ struct GalleryView: View {
         .task(id: scene) {
             if scene.isClear { return await replayAllClear() }
             if scene == .newRequest { return await replayNewRequest() }
+            if scene == .pillYoursReplay { return await replayAuthoredPill() }
             if scene == .hoverCardPopover { return await reopenGrownCard() }
             if scene == .updateFlow { return await replayUpdate() }
             if scene == .updateSkip { return await replaySkip() }
@@ -217,6 +222,35 @@ struct GalleryView: View {
             print("SHOWN")
             fflush(stdout)
             try? await Task.sleep(for: .milliseconds(1800))
+        }
+    }
+
+    private func replayAuthoredPill() async {
+        let rows = Self.state(for: scene).authoredRows
+        guard let first = rows.first(where: { $0.pr.stage == .failing }) else { return }
+        while !Task.isCancelled {
+            // The two pulses deliberately keep the same ID and change its stage twice.
+            for stage in [Stage.changes, .failing] {
+                try? await Task.sleep(for: .seconds(1.8))
+                guard !Task.isCancelled else { return }
+                let pr = first.pr
+                let changed = AuthoredRow(pr: AuthoredPR(prID: pr.id, repo: pr.repo, title: pr.title, headRef: pr.headRef,
+                                                       baseRef: pr.baseRef, number: pr.number, url: pr.url,
+                                                       createdAt: pr.createdAt, stage: .changes))
+                state.authoredRows = rows.map { $0.id == first.id && stage == .changes ? changed : $0 }
+                state.newAuthoredIDs = [first.id]
+                state.newAuthoredPulse += 1
+                print("AUTHORED PULSE \(state.newAuthoredPulse), \(stage.rawValue), same PR \(first.id)")
+                fflush(stdout)
+            }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            state.newAuthoredIDs = []
+            state.authoredRows = rows.filter { !$0.pr.stage.isYourMove }
+            print("AUTHORED QUEUE EMPTY")
+            fflush(stdout)
+            try? await Task.sleep(for: .seconds(1.8))
+            state.authoredRows = rows
         }
     }
 
@@ -315,7 +349,9 @@ struct GalleryView: View {
              .pillExpandedSnoozed, .pillExpandedNotice:
             pill
         case .morphTopTrailing, .morphTopLeading, .morphBottomTrailing, .morphBottomLeading,
-             .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew:
+             .clearCollapsed, .clearExpanded, .clearCheck, .newRequest, .pillNew,
+             .pillTwin, .pillStacked, .pillStackedBottom, .pillYoursOnly, .pillYoursReady, .pillYoursNew,
+             .pillYoursHover, .pillTwinOffHours, .pillYoursAllClear, .pillYoursReplay:
             pill
         case .dropdown, .dropdownSnoozed, .dropdownEmpty, .dropdownLoading, .dropdownAuthError, .dropdownNotice, .dropdownGrouped, .dropdownUpdate,
              .dropdownUpdateInstalling, .updateFlow:
@@ -352,7 +388,7 @@ struct GalleryView: View {
         case .settingsListNarrow:
             // The window's minimum width: the List preview moves above the settings.
             SettingsRootView(state: state, intents: intents, initialTab: tab).frame(width: 760).padding(24)
-        case .settingsGeneral, .settingsGeneralUpdate, .settingsList, .settingsListBusy, .settingsNotifications,
+        case .settingsGeneral, .settingsGeneralUpdate, .settingsGeneralYourPRs, .settingsList, .settingsListBusy, .settingsNotifications,
              .settingsActions, .settingsAbout, .settingsAboutChecking, .settingsAboutUpToDate, .settingsAboutAvailable,
              .settingsAboutFailed:
             SettingsRootView(state: state, intents: intents, initialTab: tab).padding(24)
@@ -365,7 +401,9 @@ struct GalleryView: View {
     /// scene is smaller than that (the shell's window root works the same way).
     private var pill: some View {
         Color.clear
-            .overlay(alignment: scene.anchor) { PillView(state: state, intents: intents, anchor: scene.anchor) }
+            .overlay(alignment: scene.anchor) {
+                PillView(state: state, intents: intents, anchor: scene.anchor, authoredHovered: scene == .pillYoursHover)
+            }
             .padding(24)
     }
 
@@ -425,6 +463,16 @@ struct GalleryView: View {
             s.settings.listOpensOn = scene == .pillExpandedAll ? .all : .mine   // applied as the card opens
             s.pillExpanded = true
         case _ where scene.isAuthoredList: s = .sampleAuthored()
+        case .pillTwin, .pillStacked, .pillStackedBottom, .pillYoursOnly, .pillYoursReady, .pillYoursNew,
+             .pillYoursHover, .pillTwinOffHours, .pillYoursAllClear, .pillYoursReplay, .settingsGeneralYourPRs:
+            s = .sampleAuthored()
+            if scene == .pillStacked || scene == .pillStackedBottom { s.settings.pillLayout = .stacked }
+            if scene == .pillStackedBottom { s.pillEdge = .bottom }
+            if scene == .pillYoursOnly || scene == .pillYoursReady || scene == .pillYoursAllClear { s.rows = [] }
+            if scene == .pillYoursReady { s.authoredRows = s.authoredRows.filter { $0.pr.stage == .ready } }
+            if scene == .pillYoursAllClear { s.authoredRows = s.authoredWaiting }
+            if scene == .pillYoursNew { s.newAuthoredIDs = Set(s.authoredNeedsYou.prefix(1).map(\.id)) }
+            if scene == .pillTwinOffHours { s.isOffHours = true }
         case .pillFresh, .newRequest: s = .sample(.fresh)
         case .pillNew:
             s = .sample(.fresh)

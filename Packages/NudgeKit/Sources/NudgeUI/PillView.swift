@@ -5,6 +5,10 @@ import SwiftUI
 public struct PillSizes: Equatable, Sendable {
     public var collapsed: CGSize = .zero
     public var expanded: CGSize = .zero
+    public var timer: CGSize = .zero
+    public var authored: CGSize = .zero
+    /// SwiftUI offset from the anchored timer capsule; the AppKit host flips the vertical axis for hit testing.
+    public var authoredOffset: CGSize = .zero
     public init() {}
 }
 
@@ -25,6 +29,9 @@ public struct PillView: View {
     private let state: NudgeState
     private let intents: NudgeIntents
     private let anchor: Alignment
+    private let authoredHovered: Bool
+    private let openAuthored: () -> Void
+    private let closeCard: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pillMotionScale) private var motionScale
     /// The all-clear has played out: the pill has left, or (widget always) settled on the check.
@@ -37,13 +44,19 @@ public struct PillView: View {
     @State private var cards = HoverCardCoordinator()
     @State private var collapsedSize = CGSize.zero
     @State private var expandedSize = CGSize.zero
+    @State private var authoredSize = CGSize.zero
     @State private var chipHeight: CGFloat = 0
 
     /// `anchor` is the screen corner the pill is pinned to; the shape grows away from it in both axes.
-    public init(state: NudgeState, intents: NudgeIntents, anchor: Alignment = .topTrailing) {
+    public init(state: NudgeState, intents: NudgeIntents, anchor: Alignment = .topTrailing,
+                authoredHovered: Bool = false, openAuthored: @escaping () -> Void = {},
+                closeCard: @escaping () -> Void = {}) {
         self.state = state
         self.intents = intents
         self.anchor = anchor
+        self.authoredHovered = authoredHovered
+        self.openAuthored = openAuthored
+        self.closeCard = closeCard
     }
 
     /// Seconds from `pillExpanded = false` until the collapse morph has finished (the shell shrinks its window then).
@@ -55,7 +68,19 @@ public struct PillView: View {
     }
 
     private var oldestTier: Tier? { state.oldest?.tier }
-    private var hasRows: Bool { !state.rows.isEmpty }
+    private var authored: [AuthoredRow] { state.settings.trackAuthored ? state.authoredNeedsYou : [] }
+    private var hasRows: Bool { state.waitingOnYouCount > 0 }
+    private var authoredOnly: Bool { !authored.isEmpty && state.rows.isEmpty }
+    private var primarySize: CGSize { authoredOnly ? authoredSize : collapsedSize }
+
+    private var authoredOffset: CGSize {
+        guard !state.rows.isEmpty else { return .zero }
+        if state.settings.pillLayout == .stacked {
+            return CGSize(width: 0, height: anchoredAtBottom ? -(collapsedSize.height + 8) : collapsedSize.height + 8)
+        }
+        let trailing = anchor.horizontal == .trailing
+        return CGSize(width: trailing ? -(collapsedSize.width + 8) : collapsedSize.width + 8, height: 0)
+    }
     private var expanded: Bool { state.pillExpanded && hasRows }
     private var anchoredAtBottom: Bool { anchor.vertical == .bottom }
     private var hiddenAtZero: Bool { settled && state.settings.displayMode != .widgetAlways }
@@ -67,12 +92,17 @@ public struct PillView: View {
         // size and the shape would grow away from the wrong edge.
         ZStack(alignment: anchor) {
             morph
-            staleChip.offset(y: (collapsedSize.height + 8) * (anchoredAtBottom ? -1 : 1))
+                .modifier(BounceOnce(trigger: state.settings.trackAuthored ? hops : 0))
+                .modifier(Jiggle(trigger: state.settings.trackAuthored ? jiggles : 0))
+            authoredCompanion
+                .offset(authoredOffset)
+                .animation(timing.resize, value: authoredOffset)
+            staleChip.offset(y: (collapsedPairSize.height + 8) * (anchoredAtBottom ? -1 : 1))
         }
         .frame(width: outerSize.width, height: outerSize.height, alignment: anchor)
         .preference(key: PillSizesKey.self, value: sizes)
-        .modifier(BounceOnce(trigger: hops))
-        .modifier(Jiggle(trigger: jiggles))
+        .modifier(BounceOnce(trigger: state.settings.trackAuthored ? 0 : hops))
+        .modifier(Jiggle(trigger: state.settings.trackAuthored ? 0 : jiggles))
         .scaleEffect(hiddenAtZero && !reduceMotion ? 0.85 : 1, anchor: anchor.unitPoint)
         .opacity(hiddenAtZero ? 0 : state.pillDimmed ? 0.75 : 1)
         .motion(Motion.dim, value: state.pillDimmed)
@@ -81,6 +111,22 @@ public struct PillView: View {
         .onChange(of: state.newRequestPulse) { cue(reminder: false) }
         .onChange(of: state.reminderPulse) { cue(reminder: true) }
         .environment(\.hoverCards, cards)
+    }
+
+    private var authoredCompanion: some View {
+        ZStack(alignment: anchor) {
+            if !authored.isEmpty {
+                YourPill(rows: authored, state: state, alone: authoredOnly, hovered: authoredHovered,
+                         presented: !expanded, open: openAuthored)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { authoredSize = $0 }
+                    .opacity(expanded ? 0 : 1)
+                    .animation(timing.capsuleContent(expanded), value: expanded)
+                    .allowsHitTesting(!expanded)
+                    .accessibilityHidden(expanded)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: anchor.unitPoint).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : Motion.shrink, value: authored.isEmpty)
     }
 
     /// The card's largest size, so a shape still collapsing from a card whose rows just left never overflows it.
@@ -92,10 +138,23 @@ public struct PillView: View {
 
     private var sizes: PillSizes {
         var s = PillSizes()
-        s.collapsed = collapsedSize
+        s.timer = authoredOnly ? .zero : collapsedSize
+        s.authored = authored.isEmpty ? .zero : authoredSize
+        s.authoredOffset = authoredOffset
+        s.collapsed = collapsedPairSize
         if chipHeight > 0 { s.collapsed.height += chipHeight + 8 }
-        s.expanded = hasRows ? expandedSize : collapsedSize
+        s.expanded = hasRows ? expandedSize : primarySize
         return s
+    }
+
+    private var collapsedPairSize: CGSize {
+        guard !authored.isEmpty, !authoredOnly else { return primarySize }
+        return switch state.settings.pillLayout {
+        case .stacked:
+            CGSize(width: max(collapsedSize.width, authoredSize.width), height: collapsedSize.height + 8 + authoredSize.height)
+        case .sideBySide:
+            CGSize(width: collapsedSize.width + 8 + authoredSize.width, height: collapsedSize.height)
+        }
     }
 
     // MARK: Morph
@@ -103,9 +162,10 @@ public struct PillView: View {
     private var timing: MorphTiming { MorphTiming(reduced: reduceMotion, scale: motionScale) }
 
     private var morph: some View {
-        let size = expanded ? expandedSize : collapsedSize
-        let radius = expanded ? Tokens.Radius.panel : collapsedSize.height / 2
+        let size = expanded ? expandedSize : primarySize
+        let radius = expanded ? Tokens.Radius.panel : primarySize.height / 2
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let showGlass = expanded || !authoredOnly
         return ZStack(alignment: anchor) {
             // The glass is a leaf whose size and radius animate; the ZStack's alignment keeps its anchor corner
             // put. Nothing inside it moves, so the content can't drift against it.
@@ -121,8 +181,11 @@ public struct PillView: View {
                     shape.fill(Tokens.Palette.accentGlyph).modifier(Glow(trigger: glows)).opacity(expanded ? 0 : 1)
                 }
                 .glassEffect(.regular, in: shape)
+                .opacity(showGlass ? 1 : 0)
+                .scaleEffect(!showGlass && !reduceMotion ? 0.82 : 1, anchor: anchor.unitPoint)
                 .animation(timing.shape(expanded), value: expanded)
-                .animation(timing.resize, value: collapsedSize)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : Motion.shrink, value: authoredOnly)
+                .animation(timing.resize, value: primarySize)
                 .motion(Motion.tint, value: oldestTier)
                 .motion(Motion.tint, value: isNew)
 
@@ -136,17 +199,18 @@ public struct PillView: View {
                     .accessibilityHidden(!expanded)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { expandedSize = $0 }
                 collapsed
-                    .opacity(expanded ? 0 : 1)
+                    .opacity(expanded || authoredOnly ? 0 : 1)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.2) : Motion.crossfade, value: authoredOnly)
                     .scaleEffect(expanded && !reduceMotion ? 0.96 : 1, anchor: anchor.unitPoint)
                     .animation(timing.capsuleContent(expanded), value: expanded)
-                    .allowsHitTesting(!expanded)
-                    .accessibilityHidden(expanded)
+                    .allowsHitTesting(!expanded && !authoredOnly)
+                    .accessibilityHidden(expanded || authoredOnly)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { collapsedSize = $0 }
             }
             .mask(alignment: anchor) {
                 shape.frame(width: size.width, height: size.height)
                     .animation(timing.shape(expanded), value: expanded)
-                    .animation(timing.resize, value: collapsedSize)
+                    .animation(timing.resize, value: primarySize)
             }
         }
     }
@@ -272,7 +336,12 @@ public struct PillView: View {
     private var expandedList: some View {
         VStack(spacing: 2) {
             HStack(spacing: 8) {
-                Text("Waiting on you").font(Tokens.Typo.pillLabel)
+                if state.settings.trackAuthored {
+                    Text("Waiting on you").font(Tokens.Typo.pillLabel)
+                        .accessibilityAction(named: Text("Close list"), closeCard)
+                } else {
+                    Text("Waiting on you").font(Tokens.Typo.pillLabel)
+                }
                 Text(verbatim: "\(state.waitingOnYouCount)")
                     .font(Tokens.Typo.chip).monospacedDigit()
                     .foregroundStyle(Tokens.Palette.secondary)
@@ -355,7 +424,7 @@ public struct PillView: View {
     /// A request arrived, or the shell's reminder fired while one goes unopened: jiggle and glow, glow alone under
     /// Reduce Motion. With jiggle off, arrivals keep the plain hop. The open card doesn't jiggle: it's being read.
     private func cue(reminder: Bool) {
-        guard hasRows else { return }
+        guard !state.rows.isEmpty else { return }
         guard state.settings.jiggleOnNewRequests else {
             if !reminder, !reduceMotion { hops += 1 }
             return
@@ -452,7 +521,7 @@ extension Alignment {
 
 /// One damped shake per change of `trigger`: a single linear clock drives `Motion.jiggleOffset`, so the motion is
 /// one continuous curve rather than chained keyframes.
-private struct Jiggle: ViewModifier {
+struct Jiggle: ViewModifier {
     let trigger: Int
 
     func body(content: Content) -> some View {
@@ -468,17 +537,24 @@ private struct Jiggle: ViewModifier {
 }
 
 /// One violet wash per change of `trigger` (opacity only, so it plays under Reduce Motion too).
-private struct Glow: ViewModifier {
+struct Glow: ViewModifier {
     let trigger: Int
+    var active = true
+    var reduced = false
 
     func body(content: Content) -> some View {
         content.keyframeAnimator(initialValue: 0.0, trigger: trigger, content: { view, opacity in
-            view.opacity(opacity)
+            view.opacity(active ? opacity : 0)
         }, keyframes: { _ in
             KeyframeTrack {
-                CubicKeyframe(Motion.glowPeak, duration: Motion.glowRise)
-                LinearKeyframe(Motion.glowPeak, duration: Motion.glowHold)
-                CubicKeyframe(0, duration: Motion.glowFade)
+                if reduced {
+                    LinearKeyframe(Motion.glowPeak, duration: 0.2)
+                    LinearKeyframe(0, duration: 0.2)
+                } else {
+                    CubicKeyframe(Motion.glowPeak, duration: Motion.glowRise)
+                    LinearKeyframe(Motion.glowPeak, duration: Motion.glowHold)
+                    CubicKeyframe(0, duration: Motion.glowFade)
+                }
             }
         })
     }

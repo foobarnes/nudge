@@ -17,6 +17,7 @@ struct PillAnchor: Codable, Equatable {
 @MainActor @Observable
 final class PillChrome {
     var alignment: Alignment = .topTrailing
+    var authoredHovered = false
 }
 
 /// The floating pill: a non-activating panel that hovers open, snaps to edges, and remembers a spot per display.
@@ -49,8 +50,9 @@ final class PillController: NSObject, NSWindowDelegate {
     private var menuOpen = false
     private var hoverSuppressed = false
     private var popoversOpen = 0
+    private var accessibilityHold = false
     /// A child menu or popover (row hover card) is showing: stay expanded, ignore hover exits.
-    private var holdOpen: Bool { menuOpen || popoversOpen > 0 }
+    private var holdOpen: Bool { menuOpen || popoversOpen > 0 || accessibilityHold }
     private struct Drag {
         var start: NSPoint
         var origin: NSPoint
@@ -60,6 +62,7 @@ final class PillController: NSObject, NSWindowDelegate {
     private var testingHold = false
     private var exitTask: Task<Void, Never>?
     private var entryTask: Task<Void, Never>?
+    private var authoredHoverBegan: ContinuousClock.Instant?
     private var resizeTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var settleDeadline: ContinuousClock.Instant?
@@ -70,7 +73,7 @@ final class PillController: NSObject, NSWindowDelegate {
     private var glideTo = NSPoint.zero
     private var glideStart: CFTimeInterval = 0
     /// The card is showing (hover sets `pillExpanded` even with no rows, when the capsule stays put).
-    private var cardOpen: Bool { state.pillExpanded && !state.rows.isEmpty }
+    private var cardOpen: Bool { state.pillExpanded && state.waitingOnYouCount > 0 }
     /// Builds the app menu for a right-click on the collapsed pill.
     var contextMenu: (@MainActor () -> NSMenu)?
 
@@ -96,9 +99,10 @@ final class PillController: NSObject, NSWindowDelegate {
         let host = TrackingView()
         host.onEnter = { [weak self] in self?.mouseEntered() }
         host.onExit = { [weak self] in self?.mouseExited() }
-        let hosting = makeHostingView(PillHost(state: state, intents: intents, chrome: chrome) { [weak self] in
-            self?.sizesChanged($0)
-        })
+        let hosting = makeHostingView(PillHost(state: state, intents: intents, chrome: chrome,
+            openAuthored: { [weak self] in self?.openAuthoredFromAccessibility() },
+            closeCard: { [weak self] in self?.escape() },
+            onSize: { [weak self] in self?.sizesChanged($0) }))
         hosting.frame = host.bounds
         hosting.autoresizingMask = [.width, .height]
         host.addSubview(hosting)
@@ -159,16 +163,23 @@ final class PillController: NSObject, NSWindowDelegate {
                     self.drag = drag
                     self.settleTask?.cancel()
                     self.entryTask?.cancel()
+                    self.resetAuthoredHover()
                     self.exitTask?.cancel()
                     self.panel.setFrameOrigin(NSPoint(x: drag.origin.x + mouse.x - drag.start.x,
                                                       y: drag.origin.y + mouse.y - drag.start.y))
                     return true
                 default:
+                    let wasPressed = self.drag != nil
                     let moved = self.drag?.moving == true
                     self.drag = nil
                     if moved {
                         self.snap()
-                    } else if !self.state.rows.isEmpty {
+                    } else if wasPressed, !self.cardOpen, self.authoredContains(mouse) {
+                        self.setExpanded(true, fromAuthored: true)
+                        self.panel.allowKey = true
+                        self.panel.makeKey()
+                        return true
+                    } else if self.state.waitingOnYouCount > 0 {
                         // A click on the card: key so Esc works. Key restyles the glass, so the bare
                         // capsule (nothing to collapse) never takes it, and neither does a drag.
                         self.panel.allowKey = true
@@ -180,7 +191,7 @@ final class PillController: NSObject, NSWindowDelegate {
             return consumed ? nil : event
         }
 
-        observeChanges({ [state] in Visibility(mode: state.settings.displayMode, hasRows: !state.rows.isEmpty) }) {
+        observeChanges({ [state] in Visibility(mode: state.settings.displayMode, hasRows: state.waitingOnYouCount > 0) }) {
             [weak self] v in
             guard let self else { return }
             if v.mode != self.visibility?.mode { self.dismissed = false }   // a mode change ends a dismissal
@@ -195,6 +206,16 @@ final class PillController: NSObject, NSWindowDelegate {
             guard let self, self.dismissed else { return }
             self.dismissed = false                                         // so does a new request
             self.updateVisibility()
+        }
+        observeChanges({ [state] in state.effectiveListFilter }) { [weak self] filter in
+            guard self?.cardOpen == true, filter != .review else { return }
+            self?.state.newAuthoredIDs = []
+        }
+        observeChanges({ [state] in state.newAuthoredPulse }) { [weak self] _ in
+            guard let self, state.settings.trackAuthored,
+                  state.authoredNeedsYou.contains(where: { state.newAuthoredIDs.contains($0.id) }) else { return }
+            if dismissed { undismiss() }
+            wake()
         }
         observeChanges({ [state] in
             Attention(tiers: state.rows.map(\.tier), pulse: state.newRequestPulse, reminder: state.reminderPulse)
@@ -284,6 +305,12 @@ final class PillController: NSObject, NSWindowDelegate {
         exitTask?.cancel()
         guard drag?.moving != true, glideLink == nil else { return }
         guard panel.isVisible, !hoverSuppressed else { return }
+        if cardOpen, mouseInside { accessibilityHold = false }
+        if !state.pillExpanded, sizes.authored != .zero {
+            if timerContains(NSEvent.mouseLocation) { setExpanded(true); return }
+            trackAuthoredHover()
+            return
+        }
         // While a collapse settles the window is still card-sized; only the capsule itself expands the pill.
         if !state.pillExpanded, !capsuleContains(NSEvent.mouseLocation) {
             entryTask?.cancel()
@@ -298,6 +325,50 @@ final class PillController: NSObject, NSWindowDelegate {
         setExpanded(true)
     }
 
+    /// Poll only while the pointer is inside the two-pill window, including its transparent gap. Tracking
+    /// AppKit entries alone would miss crossing from the gap into a pill without crossing the window edge.
+    private func trackAuthoredHover() {
+        entryTask?.cancel()
+        entryTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let point = NSEvent.mouseLocation
+                guard self.panel.frame.contains(point), !self.state.pillExpanded, !self.hoverSuppressed else { break }
+                if self.authoredContains(point) {
+                    let now = ContinuousClock.now
+                    if self.authoredHoverBegan == nil {
+                        self.authoredHoverBegan = now
+                        self.chrome.authoredHovered = true
+                        self.wake()
+                    }
+                    if let start = self.authoredHoverBegan, now - start >= .milliseconds(650) {
+                        self.setExpanded(true, fromAuthored: true)
+                        return
+                    }
+                } else {
+                    self.resetAuthoredHover()
+                    if self.timerContains(point) { self.setExpanded(true); return }
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        }
+    }
+
+    private func resetAuthoredHover() {
+        authoredHoverBegan = nil
+        chrome.authoredHovered = false
+    }
+
+    private func authoredContains(_ point: NSPoint) -> Bool {
+        guard state.settings.trackAuthored, !state.authoredNeedsYou.isEmpty else { return false }
+        return contentFrame(for: sizes.authored)
+            .offsetBy(dx: sizes.authoredOffset.width, dy: -sizes.authoredOffset.height).contains(point)
+    }
+
+    private func timerContains(_ point: NSPoint) -> Bool {
+        let size = sizes.timer
+        return size != .zero && contentFrame(for: size).contains(point)
+    }
+
     private func capsuleContains(_ point: NSPoint) -> Bool {
         contentFrame(for: sizes.collapsed).insetBy(dx: -4, dy: -4).contains(point)
     }
@@ -306,17 +377,23 @@ final class PillController: NSObject, NSWindowDelegate {
     private func mouseExited() {
         exitTask?.cancel()
         entryTask?.cancel()
+        if !panel.frame.contains(NSEvent.mouseLocation) { resetAuthoredHover() }
         guard drag?.moving != true, glideLink == nil else { return }
         exitTask = after(0.15) { [weak self] in
-            guard let self, !self.mouseInside else { return }
+            guard let self else { return }
+            if self.mouseInside {
+                if !self.hoverSuppressed, !self.state.pillExpanded, self.sizes.authored != .zero { self.mouseEntered() }
+                return
+            }
             self.hoverSuppressed = false
+            self.resetAuthoredHover()
             self.collapseIfOutside()
         }
     }
 
     /// Esc collapses while the pointer is still over the pill; don't re-expand until it really leaves.
     private func escape() {
-        hoverSuppressed = true
+        hoverSuppressed = mouseInside
         setExpanded(false)
     }
 
@@ -340,13 +417,27 @@ final class PillController: NSObject, NSWindowDelegate {
         if state.pillExpanded, !holdOpen, !mouseInside, !testingHold { setExpanded(false) }
     }
 
-    private func setExpanded(_ expanded: Bool) {
+    private func openAuthoredFromAccessibility() {
+        // An accessibility press can come from outside the window. Keep the card up until its Close action
+        // is used or the pointer takes over. Like hover, this path doesn't steal keyboard focus.
+        accessibilityHold = true
+        setExpanded(true, fromAuthored: true)
+    }
+
+    private func setExpanded(_ expanded: Bool, fromAuthored: Bool = false) {
+        entryTask?.cancel()
+        resetAuthoredHover()
         if expanded {
             dimTask?.cancel()
             state.pillDimmed = false
-            if !state.pillExpanded { state.listOpened() }
+            if !state.pillExpanded {
+                if fromAuthored, state.settings.trackAuthored { state.listFilter = .mine }
+                else { state.listOpened() }
+            }
             state.acknowledgeVisibleReviewRows()
+            if state.settings.trackAuthored, state.effectiveListFilter != .review { state.newAuthoredIDs = [] }
         } else {
+            accessibilityHold = false
             resignKey()
             scheduleDim()
         }
@@ -407,9 +498,10 @@ final class PillController: NSObject, NSWindowDelegate {
     }
 
     private func grow() {
+        if state.settings.trackAuthored, let screen = panel.screen { corner = clampedCorner(in: screen.visibleFrame) }
         let target = windowFrame(for: contentSize)
         let current = panel.frame
-        if target.width > current.width || target.height > current.height {
+        if !current.contains(target) {
             panel.setFrame(current.union(target), display: false)
         }
         scheduleSettle(after: Self.settleDelay)
@@ -583,6 +675,8 @@ private struct PillHost: View {
     let state: NudgeState
     let intents: NudgeIntents
     let chrome: PillChrome
+    let openAuthored: @MainActor () -> Void
+    let closeCard: @MainActor () -> Void
     let onSize: @MainActor (PillSizes) -> Void
 
     var body: some View {
@@ -590,7 +684,8 @@ private struct PillHost: View {
         // corner even while the window is only capsule-sized (a frame would centre the overflow instead).
         Color.clear
             .overlay(alignment: chrome.alignment) {
-                PillView(state: state, intents: intents, anchor: chrome.alignment)
+                PillView(state: state, intents: intents, anchor: chrome.alignment,
+                         authoredHovered: chrome.authoredHovered, openAuthored: openAuthored, closeCard: closeCard)
                     .onPreferenceChange(PillSizesKey.self) { sizes in MainActor.assumeIsolated { onSize(sizes) } }
             }
             .padding(PillController.margin)
