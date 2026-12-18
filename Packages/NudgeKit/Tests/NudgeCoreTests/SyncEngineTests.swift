@@ -188,6 +188,54 @@ import Testing
         #expect(await transport.count("AuthoredStates") == 0)
     }
 
+    @MainActor @Test func cappedPagesRemoveReadyBannerForObservedDraftWithDraftsExcluded() async throws {
+        let stage = Mutex<String?>("inReview")
+        let (engine, transport) = engine(authored: true) { op, vars, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored":
+                let cursor = vars["cursor"]
+                var nodes: [JSON] = []
+                if cursor == nil, let firstPageStage = stage.withLock({ $0 }) {
+                    nodes = [try Self.authoredNode(firstPageStage)]
+                }
+                return .data(waitingPage(nodes: nodes, next: (cursor ?? "page") + "+"))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        let controller = NudgeController(state: NudgeState(), store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { self.clock.now }, calendar: newYork)
+        controller.updateSettings { $0.trackAuthored = true }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+        func sync(_ nextStage: String?) async throws {
+            stage.withLock { $0 = nextStage }
+            clock.advance(15)
+            await engine.trigger(.timer)
+            controller.apply(try #require(updates.all.last))
+        }
+
+        #expect(!controller.state.settings.includeDrafts)
+        try await sync("inReview")
+        try await sync("ready")
+        let banner = try #require(posted.last)
+        #expect(banner.title == "Ready to merge")
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == false)
+
+        try await sync(nil)
+        #expect(controller.state.authoredRows.isEmpty)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == false)
+
+        try await sync("draft")
+        #expect(controller.state.authoredRows.isEmpty)
+        #expect(controller.state.authoredNeedsYou.isEmpty)
+        #expect(posted.count == 1)
+        #expect(AuthoredBanner.reconciliation(in: controller.state)?.shouldRemove(targets: banner.authoredStages) == true)
+        #expect(await transport.count("Authored") == 16)
+        #expect(await transport.count("AuthoredStates") == 0)
+    }
+
     @Test func expensivePagesSlowPeriodicAuthoredSyncAndManualAndWakeStillRefresh() async {
         let (engine, transport) = engine(authored: true) { op, _, _ in
             switch op {

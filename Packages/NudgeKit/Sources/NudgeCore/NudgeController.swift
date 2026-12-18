@@ -163,8 +163,8 @@ final class NudgeController: NudgeEngine {
                 authored = result.snapshot.authored
                 state.authoredIsComplete = result.snapshot.authoredIsComplete
                 state.authoredIsLoading = false
-                state.authoredCappedIDs = result.snapshot.authoredIsSuccessfullyCapped ? Set(authored.map(\.id)) : nil
-                authoredPagesSucceeded = result.snapshot.authoredIsComplete || result.snapshot.authoredIsSuccessfullyCapped
+                state.authoredCappedIDs = result.snapshot.authoredCappedIDs
+                authoredPagesSucceeded = result.snapshot.authoredIsComplete || result.snapshot.authoredCappedIDs != nil
             }
             viewerOrgs = result.orgs
             lastSync = result.snapshot.fetchedAt

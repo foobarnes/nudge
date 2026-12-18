@@ -113,7 +113,8 @@ public struct SyncSnapshot: Sendable {
     public let authored: [AuthoredPR]
     public let reviewsAreComplete: Bool
     public let authoredIsComplete: Bool
-    let authoredIsSuccessfullyCapped: Bool
+    /// IDs observed in a successful capped search, including drafts excluded from `authored`.
+    let authoredCappedIDs: Set<String>?
     let authoredFetchedAt: Date
     public var isComplete: Bool { reviewsAreComplete && authoredIsComplete }
     public let fetchedAt: Date
@@ -121,16 +122,16 @@ public struct SyncSnapshot: Sendable {
     public init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR] = [],
                 authoredIsComplete: Bool = true) {
         self.init(prs: prs, isComplete: isComplete, fetchedAt: fetchedAt, authored: authored,
-                  authoredIsComplete: authoredIsComplete, authoredIsSuccessfullyCapped: false, authoredFetchedAt: fetchedAt)
+                  authoredIsComplete: authoredIsComplete, authoredCappedIDs: nil, authoredFetchedAt: fetchedAt)
     }
 
     init(prs: [WaitingPR], isComplete: Bool, fetchedAt: Date, authored: [AuthoredPR], authoredIsComplete: Bool,
-         authoredIsSuccessfullyCapped: Bool, authoredFetchedAt: Date) {
+         authoredCappedIDs: Set<String>?, authoredFetchedAt: Date) {
         self.prs = prs
         self.authored = authored
         self.reviewsAreComplete = isComplete
         self.authoredIsComplete = authoredIsComplete
-        self.authoredIsSuccessfullyCapped = authoredIsSuccessfullyCapped
+        self.authoredCappedIDs = authoredCappedIDs
         self.authoredFetchedAt = authoredFetchedAt
         self.fetchedAt = fetchedAt
     }

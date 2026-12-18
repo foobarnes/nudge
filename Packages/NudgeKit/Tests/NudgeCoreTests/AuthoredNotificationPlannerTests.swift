@@ -173,7 +173,7 @@ struct AuthoredNotificationPlannerTests {
         controller.updateSettings { $0 = defaults }
         func sync(_ prs: [AuthoredPR], complete: Bool, capped: Bool = false, reviewsComplete: Bool = true) {
             let snapshot = SyncSnapshot(prs: [], isComplete: reviewsComplete, fetchedAt: now, authored: prs,
-                                        authoredIsComplete: complete, authoredIsSuccessfullyCapped: capped,
+                                        authoredIsComplete: complete, authoredCappedIDs: capped ? Set(prs.map(\.id)) : nil,
                                         authoredFetchedAt: now)
             controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
         }
@@ -346,7 +346,7 @@ struct AuthoredNotificationPlannerTests {
         controller.onNotify = { posted.append($0) }
         func sync(_ stage: Stage, authoredFetchedAt: Date? = nil) {
             let snapshot = SyncSnapshot(prs: [], isComplete: true, fetchedAt: clock.now, authored: [pr(stage)],
-                                        authoredIsComplete: true, authoredIsSuccessfullyCapped: false,
+                                        authoredIsComplete: true, authoredCappedIDs: nil,
                                         authoredFetchedAt: authoredFetchedAt ?? clock.now)
             controller.apply(.synced(SyncResult(snapshot: snapshot, viewer: "octocat", orgs: [], capped: false, notice: nil)))
         }
