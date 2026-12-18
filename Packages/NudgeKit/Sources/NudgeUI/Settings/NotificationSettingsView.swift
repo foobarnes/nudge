@@ -287,7 +287,7 @@ private struct AuthoredAlertSettings: View {
                                         options: [(0, "Off")] + [1, 4, 8, 16].map { (Double($0) * 3600, "After \($0)h of work") })
                     }
                     Divider()
-                    behaviorRow("Merge from banners", note: "On adds Merge to Ready banners, using the repo’s default method.") {
+                    behaviorRow("Merge from banners", note: "On adds Merge to Ready banners. Each banner shows the merge method it uses.") {
                         SelectionPicker(title: "Merge from banners", selection: intents.setting(\.allowMergeFromBanners, from: state),
                                         options: [(false, "Off"), (true, "On")])
                     }

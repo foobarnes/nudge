@@ -38,7 +38,9 @@ together, and prepares **one** release. The spec says *what* to build; this file
 
 **Product decisions confirmed at Wave 0:** (1) a "comments" review stops being your move
 when you push or that reviewer gives a verdict; (2) Nudge reviewers re-requests review through GitHub (Phase 6);
-(3) Merge uses the repo's default method, with the others in the split button's menu.
+(3) Merge uses the only enabled method, or GitHub’s choice for the signed-in viewer when multiple methods are
+enabled. Confirmation names the actual method; the split menu offers other allowed methods. This supersedes
+the Wave 0 repository-default wording (P6 ownership exception: the coordinator approved this spec and plan update).
 
 ## Branches and pull requests
 

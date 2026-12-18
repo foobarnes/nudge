@@ -88,16 +88,17 @@ public struct AuthoredPR: Identifiable, Hashable, Sendable {
     public let githubReportsMergeBlocked: Bool
     public let autoMergeAllowed: Bool
     public let autoMergeEnabled: Bool
+    /// GitHub's viewer-effective method, which may be the viewer's most recently used method.
     public let defaultMergeMethod: String?
     public let mergeMethods: [MergeMethod]
     let headOID: String?
     let requestedReviewers: [WriteReviewer]
 
     public var selectedMergeMethod: MergeMethod? {
-        if let defaultMergeMethod, let method = MergeMethod(rawValue: defaultMergeMethod), mergeMethods.contains(method) {
-            return method
-        }
-        return mergeMethods.first
+        if mergeMethods.count == 1 { return mergeMethods.first }
+        guard let defaultMergeMethod, let method = MergeMethod(rawValue: defaultMergeMethod), mergeMethods.contains(method)
+        else { return nil }
+        return method
     }
 
     public init(prID: String, repo: String, title: String, headRef: String, baseRef: String, number: Int, url: URL,

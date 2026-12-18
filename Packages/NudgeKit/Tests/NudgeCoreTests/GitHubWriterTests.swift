@@ -212,6 +212,7 @@ import Testing
         let selected = method ?? .squash
         let problem = await controller.writeAuthored(.merge, row: AuthoredRow(pr: pr), method: method) {
             #expect($0.method == selected)
+            #expect($0.title == "Merge #1 into main with \(selected.label.lowercased())?")
             return []
         }
         #expect(problem == nil)
@@ -219,6 +220,20 @@ import Testing
         #expect(input["mergeMethod"] as? String == selected.rawValue)
         #expect(controller.state.authoredRows.first?.pr.stage == .merged)
         #expect(store.confirmedWrites(login: "octocat", repo: pr.repo) == ["merge"])
+    }
+
+    @Test(arguments: [
+        ([MergeMethod.rebase], "SQUASH", MergeMethod.rebase),
+        ([.merge, .squash, .rebase], "SQUASH", .squash),
+        ([.merge, .rebase], "SQUASH", nil),
+    ])
+    func choosesOnlyEnabledOrViewerEffectiveMethod(scenario: ([MergeMethod], String, MergeMethod?)) {
+        let (allowed, viewerMethod, expected) = scenario
+        let row = AuthoredPR(prID: pr.id, repo: pr.repo, title: pr.title, headRef: pr.headRef, baseRef: pr.baseRef,
+                             number: pr.number, url: pr.url, createdAt: pr.createdAt, stage: .ready,
+                             defaultMergeMethod: viewerMethod, mergeMethods: allowed, headOID: pr.headOID)
+        #expect(row.selectedMergeMethod == expected)
+        #expect(AuthoredBanner.Merge(pr: row)?.method == expected)
     }
 
     @MainActor @Test func scopeErrorOffersRepoScopeAndNeverRetries() async {
