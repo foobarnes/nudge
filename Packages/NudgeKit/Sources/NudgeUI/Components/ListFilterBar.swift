@@ -31,7 +31,7 @@ struct ListFilterBar: View {
             withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2)) {
                 state.listFilter = mode
             }
-            state.acknowledgeVisibleReviewRows()
+            state.acknowledgeVisibleRows()
         } label: {
             HStack(spacing: 5) {
                 Text(title).foregroundStyle(Tokens.Palette.text)

@@ -149,6 +149,44 @@ import Testing
         #expect(await transport.count("AuthoredStates") == 0)
     }
 
+    @MainActor @Test func repeatedStageChangesCueTheSameUnreadAuthoredPR() async throws {
+        let stage = Mutex("inReview")
+        let (engine, _) = engine(authored: true) { op, _, _ in
+            switch op {
+            case "Waiting": return .data(waitingPage(nodes: []))
+            case "Teams": return .data(teamsPage([]))
+            case "Authored": return .data(waitingPage(nodes: [try Self.authoredNode(stage.withLock { $0 })]))
+            default: throw SyncError.badResponse("unexpected operation: \(op)")
+            }
+        }
+        let state = NudgeState()
+        let controller = NudgeController(state: state, store: Store(defaults: freshDefaults()),
+            source: .fixture(fixtureURL("zero-prs.json")), now: { self.clock.now }, calendar: newYork)
+        controller.updateSettings {
+            $0.trackAuthored = true
+            $0.authoredAlerts[.checksFailed] = .pill
+            $0.authoredAlerts[.ready] = .pill
+        }
+        var posted: [PlannedNotification] = []
+        controller.onNotify = { posted.append($0) }
+
+        await engine.trigger(.launch)
+        controller.apply(try #require(updates.all.last))
+        #expect(state.newAuthoredPulse == 0)
+
+        for (index, nextStage) in ["failing", "ready"].enumerated() {
+            stage.withLock { $0 = nextStage }
+            clock.advance(15)
+            await engine.trigger(.timer)
+            controller.apply(try #require(updates.all.last))
+            #expect(state.authoredNeedsYou.first?.pr.stage.rawValue == nextStage)
+            #expect(state.newAuthoredIDs == ["PR_512"])
+            #expect(state.newAuthoredPulse == index + 1)
+        }
+        #expect(state.newRequestPulse == 0)
+        #expect(posted.isEmpty)
+    }
+
     @MainActor @Test func cappedPagesPlanVisibleChangesButDoNotExpireMissingMutes() async throws {
         let visible = Mutex("failing")
         let (engine, transport) = engine(authored: true) { op, vars, _ in

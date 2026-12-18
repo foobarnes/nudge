@@ -63,8 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launchAtLogin = LaunchAtLogin(state: state, engine: engine, alerts: notifications)
         cue = NewRequestCue(state: state, notifications: notifications)
         cue.start { [weak self] in
-            guard let self, state.showsReviewLane else { return false }
-            return state.pillExpanded || dropdown.isShown
+            guard let self else { return false }
+            return pill.isListShown || dropdown.isShown
         }
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !dropdown.isShown, let anchor = statusItem.buttonFrame else { return }
         state.listOpened()   // the panel's view outlives each showing, so it can't tell an opening itself
         dropdown.show(below: anchor, on: statusItem.screen)
-        if dropdown.isShown { state.acknowledgeVisibleReviewRows() }
+        if dropdown.isShown { state.acknowledgeVisibleRows() }
     }
 }
 

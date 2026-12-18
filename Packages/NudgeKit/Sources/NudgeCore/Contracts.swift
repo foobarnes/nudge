@@ -507,9 +507,11 @@ public final class NudgeState {
     public var orderedRows: [PRRow] { groups.flatMap(\.rows) }
     public var hasNewRows: Bool { !newRowIDs.isEmpty && rows.contains { newRowIDs.contains($0.id) } }
 
-    /// The user has looked at the requests (opened the card or the dropdown).
     public func acknowledgeNewRows() {
         if !newRowIDs.isEmpty { newRowIDs = [] }
+    }
+
+    public func acknowledgeNewAuthoredRows() {
         if !newAuthoredIDs.isEmpty { newAuthoredIDs = [] }
     }
 }

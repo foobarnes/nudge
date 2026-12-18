@@ -31,14 +31,14 @@ final class StatusItemController {
         button.action = #selector(clicked)
         button.sendAction(on: [.leftMouseDown, .rightMouseDown])
 
-        observeChanges({ [state] in Appearance(count: state.rows.count, isStale: state.status.isStale) }) { [weak self] in
+        observeChanges({ [state] in Appearance(state: state) }) { [weak self] in
             self?.render($0)
         }
         // Belt and braces: the count only changes with the rows, but re-render on the minute like the spec says.
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.render(Appearance(count: self.state.rows.count, isStale: self.state.status.isStale))
+                self.render(Appearance(state: self.state))
             }
         }
         timer.tolerance = 10
@@ -106,23 +106,43 @@ final class StatusItemController {
     }
 
     private struct Appearance: Equatable, Sendable {
-        var count: Int
+        var reviews: Int
+        var authored: Int
+        var mode: MenuBarCount
         var isStale: Bool
+
+        @MainActor init(state: NudgeState) {
+            reviews = state.rows.count
+            authored = state.waitingOnYouCount - reviews
+            mode = state.settings.trackAuthored ? state.settings.menuBarCount : .reviewsOnly
+            isStale = state.status.isStale
+        }
     }
 
     private func render(_ a: Appearance) {
         guard let button = item.button else { return }
-        button.image = .nudgeGlyph(stale: a.isStale)
-        let count = a.count > 0 ? "\(a.count)" : ""
-        let waiting = a.count == 1 ? "1 review waiting" : "\(a.count) reviews waiting"
+        let split = a.mode == .split && a.authored > 0
+        let splitPair = split && a.reviews > 0
+        let count = split ? a.authored : a.reviews + (a.mode == .total ? a.authored : 0)
+        let countTitle = count > 0 && !splitPair ? "\(count)" : ""
+        if splitPair {
+            button.image = .nudgeSplitGlyph(reviews: a.reviews, authored: a.authored, stale: a.isStale,
+                                           font: button.font ?? .systemFont(ofSize: NSFont.systemFontSize))
+        } else {
+            button.image = split ? .nudgeAuthoredGlyph(stale: a.isStale) : .nudgeGlyph(stale: a.isStale)
+        }
+        let reviews = a.reviews == 1 ? "1 review waiting" : "\(a.reviews) reviews waiting"
+        let authored = a.authored == 1 ? "1 of your pull requests needs you" : "\(a.authored) of your pull requests need you"
+        let waiting = a.mode == .reviewsOnly || a.authored == 0 ? reviews : "\(reviews), \(authored)"
+        let problem = a.isStale ? ", sync problem" : ""
         #if DEBUG
         // Tells dev builds apart from the installed release and from each other (one per worktree, or per LABEL).
         let tag = devTag.count > 24 ? String(devTag.prefix(23)) + "…" : devTag
-        button.title = count.isEmpty ? tag : "\(tag) \(count)"
-        button.setAccessibilityLabel("Nudge Dev \(devTag), \(waiting)\(a.isStale ? ", sync problem" : "")")
+        button.title = countTitle.isEmpty ? tag : "\(tag) \(countTitle)"
+        button.setAccessibilityLabel("Nudge Dev \(devTag), \(waiting)\(problem)")
         #else
-        button.title = count
-        button.setAccessibilityLabel("Nudge, \(waiting)\(a.isStale ? ", sync problem" : "")")
+        button.title = countTitle
+        button.setAccessibilityLabel("Nudge, \(waiting)\(problem)")
         #endif
     }
 }
