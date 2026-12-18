@@ -306,7 +306,7 @@ public struct NudgeSettings: Codable, Hashable, Sendable {
     /// Faint amber or red fill behind urgent rows. Off by default: the timer color already carries the tier.
     public var tintUrgentRows = false
     public var durationStyle: DurationStyle = .exact
-    public var trackAuthored = false
+    public var trackAuthored = true
     public var listOpensOn: ListOpensOn = .all
     public var placeAuthored: AuthoredPlacement = .mixed
     public var showWaitingOnOthers = true
