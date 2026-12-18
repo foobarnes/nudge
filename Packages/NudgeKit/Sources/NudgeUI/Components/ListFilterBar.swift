@@ -28,7 +28,9 @@ struct ListFilterBar: View {
     private func segment(_ mode: ListFilterMode, _ title: String, count: Int?) -> some View {
         let on = state.listFilter == mode
         return Button {
-            withAnimation(Motion.pick(.snappy(duration: 0.2), reduced: reduceMotion)) { state.listFilter = mode }
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.2)) {
+                state.listFilter = mode
+            }
             state.acknowledgeVisibleReviewRows()
         } label: {
             HStack(spacing: 5) {
@@ -45,11 +47,10 @@ struct ListFilterBar: View {
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)
             .background {
-                if on {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Self.thumbFill)
-                        .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
-                        .matchedGeometryEffect(id: "thumb", in: thumb)
+                if reduceMotion {
+                    highlight.opacity(on ? 1 : 0)
+                } else if on {
+                    highlight.matchedGeometryEffect(id: "thumb", in: thumb)
                 }
             }
             .contentShape(Rectangle())
@@ -57,6 +58,12 @@ struct ListFilterBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         .accessibilityAddTraits(on ? [.isSelected] : [])
+    }
+
+    private var highlight: some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(Self.thumbFill)
+            .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
     }
 
     static let height: CGFloat = 26
