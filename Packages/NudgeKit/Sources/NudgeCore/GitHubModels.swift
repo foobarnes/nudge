@@ -242,6 +242,8 @@ struct AuthoredNode: Decodable, Sendable, PullRequestDiff {
         let submittedAt: Date?
         let bodyText: String?
         let comments: Comments?
+
+        var firstInlineBodyText: String? { comments?.nodes?.compactMap { $0?.bodyText }.first }
     }
 
     struct CommitNode: Decodable, Sendable {

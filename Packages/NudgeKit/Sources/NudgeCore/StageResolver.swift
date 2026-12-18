@@ -77,14 +77,16 @@ enum StageResolver {
         default: nil
         }
         let attribution = notificationReview.map { item -> AuthoredPR.NotificationReview in
-            let inline = item.review.comments?.nodes?.compactMap { $0?.bodyText }.first
-            let excerpt = [item.review.bodyText, inline].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let excerpt = [item.review.bodyText, item.review.firstInlineBodyText]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty }?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(300)) }
             return AuthoredPR.NotificationReview(author: item.login, excerpt: excerpt,
                                                  inlineCommentCount: item.review.comments?.totalCount ?? 0)
         }
         // A push clears the comments stage, not the review text available to an action.
-        let actionFeedback = submitted.first { ["CHANGES_REQUESTED", "COMMENTED"].contains($0.review.state) }
+        let actionReview = submitted.first { ["CHANGES_REQUESTED", "COMMENTED"].contains($0.review.state) }?.review
+        let actionFeedback = [actionReview?.bodyText, actionReview?.firstInlineBodyText]
+            .compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let track = Track(checks: checkTrack, reviews: reviewsTrack,
                           merge: stage == .merged ? .merged : conflict ? .conflict : canMerge ? .mergeable : .blocked)
         return AuthoredPR(
@@ -94,7 +96,7 @@ enum StageResolver {
             checkCounts: CheckCounts(failed: failedCount, total: rollup?.contexts.totalCount ?? 0, running: runningCount),
             commentCount: comments.reduce(0) { $0 + ($1.review.comments?.totalCount ?? 0) },
             latestFeedback: feedback?.review.bodyText,
-            feedbackAuthor: feedback?.login, actionFeedback: actionFeedback?.review.bodyText ?? "",
+            feedbackAuthor: feedback?.login, actionFeedback: actionFeedback ?? "",
             labels: node.labels?.nodes.compactMap { $0?.name } ?? [], diff: node.diff,
             isDraft: node.isDraft, autoMergeAllowed: node.repository.autoMergeAllowed ?? false,
             autoMergeEnabled: node.autoMergeRequest != nil, defaultMergeMethod: node.repository.viewerDefaultMergeMethod,
