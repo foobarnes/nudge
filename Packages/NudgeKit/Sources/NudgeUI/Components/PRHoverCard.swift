@@ -254,7 +254,6 @@ struct HoverCardPresenter: ViewModifier {
 
     let row: PRRow
     let intents: NudgeIntents
-    let arrowEdge: Edge
     let textHovered: Bool
     let rowHovered: Bool
     let actionsHovered: Bool
@@ -270,7 +269,7 @@ struct HoverCardPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .anchoredPopover(isPresented: isPresented, arrowEdge: arrowEdge) {
+            .anchoredPopover(isPresented: isPresented, placement: .beside) {
                 PRHoverCard(row: row, intents: intents)
                     .onHover { inside in
                         cardHovered = inside
@@ -333,9 +332,9 @@ struct HoverCardPresenter: ViewModifier {
 }
 
 extension View {
-    func hoverCard(row: PRRow, intents: NudgeIntents, arrowEdge: Edge,
+    func hoverCard(row: PRRow, intents: NudgeIntents,
                    textHovered: Bool, rowHovered: Bool, actionsHovered: Bool = false) -> some View {
-        modifier(HoverCardPresenter(row: row, intents: intents, arrowEdge: arrowEdge,
+        modifier(HoverCardPresenter(row: row, intents: intents,
                                     textHovered: textHovered, rowHovered: rowHovered, actionsHovered: actionsHovered))
     }
 
@@ -343,15 +342,27 @@ extension View {
     /// (it reaches the row underneath), so the caller closes it by hover intent through `isPresented`.
     /// SwiftUI's `.popover` is transient and eats the dismissing click, which is why a row click under an open
     /// card used to do nothing.
-    func anchoredPopover<Content: View>(isPresented: Binding<Bool>, arrowEdge: Edge,
+    func anchoredPopover<Content: View>(isPresented: Binding<Bool>, placement: PopoverPlacement,
                                         @ViewBuilder content: @escaping () -> Content) -> some View {
-        background { AnchoredPopover(isPresented: isPresented, arrowEdge: arrowEdge, content: content) }
+        background { AnchoredPopover(isPresented: isPresented, placement: placement, content: content) }
+    }
+}
+
+/// Where a popover opens relative to its anchor.
+enum PopoverPlacement {
+    case below
+    /// Left or right of the anchor, whichever has more room on screen. Row cards use this so they never cover the
+    /// rows above and below, which the pointer is likely headed for next.
+    case beside
+
+    static func roomierSide(of anchor: CGRect, in screen: CGRect) -> NSRectEdge {
+        anchor.minX - screen.minX > screen.maxX - anchor.maxX ? .minX : .maxX
     }
 }
 
 private struct AnchoredPopover<Content: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
-    let arrowEdge: Edge
+    let placement: PopoverPlacement
     let content: () -> Content
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -373,8 +384,9 @@ private struct AnchoredPopover<Content: View>: NSViewRepresentable {
                       let root = window.contentView else { return }
                 // Anchored to the window's content view with the anchor's converted frame, so the popover never
                 // tracks SwiftUI's re-layout of the hosted anchor view.
-                let rect = root.convert(view.convert(view.bounds, to: nil), from: nil)
-                popover.show(relativeTo: rect, of: root, preferredEdge: edge(in: root))
+                let frame = view.convert(view.bounds, to: nil)
+                popover.show(relativeTo: root.convert(frame, from: nil), of: root,
+                             preferredEdge: edge(for: window.convertToScreen(frame), in: root, on: window.screen))
             }
         } else if let popover = coordinator.popoverIfLoaded, popover.isShown {
             popover.close()
@@ -386,14 +398,12 @@ private struct AnchoredPopover<Content: View>: NSViewRepresentable {
         coordinator.popoverIfLoaded?.close()
     }
 
-    /// SwiftUI's `arrowEdge` names the anchor edge the arrow touches. `preferredEdge` names an edge in `root`'s
-    /// coordinates, where `minY` is the top in a flipped view: the dropdown's hosting view, not the pill's root.
-    private func edge(in root: NSView) -> NSRectEdge {
-        switch arrowEdge {
-        case .top: root.isFlipped ? .minY : .maxY
-        case .bottom: root.isFlipped ? .maxY : .minY
-        case .leading: .minX
-        case .trailing: .maxX
+    /// `preferredEdge` names an edge in `root`'s coordinates, where `minY` is the top in a flipped view: the
+    /// dropdown's hosting view, not the pill's root. `anchor` is in screen coordinates.
+    private func edge(for anchor: CGRect, in root: NSView, on screen: NSScreen?) -> NSRectEdge {
+        switch placement {
+        case .below: root.isFlipped ? .maxY : .minY
+        case .beside: PopoverPlacement.roomierSide(of: anchor, in: screen?.visibleFrame ?? anchor)
         }
     }
 
@@ -467,16 +477,4 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
     /// A click makes the popover window active, and an active popover draws its content with vibrant blending,
     /// which washes the secondary text out. The card's own colors are tuned for glass already.
     override var allowsVibrancy: Bool { false }
-}
-
-extension ScreenEdge {
-    /// Popover arrow edge that opens the card away from the snapped screen edge.
-    var cardArrowEdge: Edge {
-        switch self {
-        case .top: .bottom
-        case .bottom: .top
-        case .left: .trailing
-        case .right: .leading
-        }
-    }
 }

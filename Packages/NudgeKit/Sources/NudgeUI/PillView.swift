@@ -288,7 +288,7 @@ public struct PillView: View {
             .contentShape(Rectangle())
             .contextMenu { PillContextMenu(state: state, intents: intents) }
 
-            RowList(state: state, intents: intents, live: expanded, cardEdge: state.pillEdge.cardArrowEdge,
+            RowList(state: state, intents: intents, live: expanded,
                     reveal: RowList.Reveal(shown: expanded, fromBottom: anchoredAtBottom, animation: timing.row))
 
             if !state.snoozedRows.isEmpty { snoozedLine }
@@ -460,7 +460,6 @@ struct RowList: View {
     let state: NudgeState
     let intents: NudgeIntents
     var live: Bool
-    var cardEdge: Edge = .bottom
     var activeID: String? = nil
     var reveal: Reveal? = nil
     @Environment(\.hoverCards) private var cards
@@ -479,7 +478,7 @@ struct RowList: View {
                     }
                     ForEach(group.rows) { row in
                         let index = order[row.id] ?? 0
-                        PRRowView(row: row, state: state, intents: intents, live: live, isActive: row.id == activeID, cardEdge: cardEdge)
+                        PRRowView(row: row, state: state, intents: intents, live: live, isActive: row.id == activeID)
                             .id(row.id)
                             .opacity(reveal?.shown == false ? 0 : 1)
                             .offset(y: rowOffset)
