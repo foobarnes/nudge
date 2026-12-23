@@ -9,7 +9,6 @@ struct PillAnchor: Codable, Equatable {
     var top: Bool
     var fx: Double
     var fy: Double
-    var edge: ScreenEdge
     var savedAt: Date
 }
 
@@ -452,12 +451,10 @@ final class PillController: NSObject, NSWindowDelegate {
             trailing = a.trailing
             top = a.top
             corner = NSPoint(x: vf.minX + a.fx * vf.width, y: vf.minY + a.fy * vf.height)
-            state.pillEdge = a.edge
         } else {
             trailing = true
             top = true
             corner = NSPoint(x: vf.maxX - Self.inset, y: vf.maxY - Self.inset)
-            state.pillEdge = .top
         }
         corner = clampedCorner(in: vf)
         chrome.alignment = alignment
@@ -529,17 +526,17 @@ final class PillController: NSObject, NSWindowDelegate {
         let center = NSPoint(x: content.midX, y: content.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? panel.screen else { return }
         let vf = screen.visibleFrame, i = Self.inset
-        let distances: [(ScreenEdge, CGFloat)] = [
+        let distances: [(Edge, CGFloat)] = [
             (.top, vf.maxY - content.maxY), (.bottom, content.minY - vf.minY),
-            (.left, content.minX - vf.minX), (.right, vf.maxX - content.maxX),
+            (.leading, content.minX - vf.minX), (.trailing, vf.maxX - content.maxX),
         ]
         let edge = distances.min { $0.1 < $1.1 }!.0
         var target = content
         switch edge {
         case .top: target.origin.y = vf.maxY - i - target.height
         case .bottom: target.origin.y = vf.minY + i
-        case .left: target.origin.x = vf.minX + i
-        case .right: target.origin.x = vf.maxX - i - target.width
+        case .leading: target.origin.x = vf.minX + i
+        case .trailing: target.origin.x = vf.maxX - i - target.width
         }
         target.origin.x = min(max(target.origin.x, vf.minX + i), vf.maxX - i - target.width)
         target.origin.y = min(max(target.origin.y, vf.minY + i), vf.maxY - i - target.height)
@@ -548,7 +545,6 @@ final class PillController: NSObject, NSWindowDelegate {
         top = target.midY > vf.midY
         corner = NSPoint(x: trailing ? target.maxX : target.minX, y: top ? target.maxY : target.minY)
         chrome.alignment = alignment
-        state.pillEdge = edge
         screenUUID = screen.displayUUID
 
         let frame = target.insetBy(dx: -m, dy: -m)
@@ -558,7 +554,7 @@ final class PillController: NSObject, NSWindowDelegate {
             glide(to: frame.origin)
         }
         saveAnchor(PillAnchor(trailing: trailing, top: top, fx: (corner.x - vf.minX) / vf.width,
-                              fy: (corner.y - vf.minY) / vf.height, edge: edge, savedAt: Date()))
+                              fy: (corner.y - vf.minY) / vf.height, savedAt: Date()))
     }
 
     // MARK: Persistence (UserDefaults `pillPositions`, keyed by display UUID)

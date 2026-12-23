@@ -11,7 +11,6 @@ struct PRRowView: View {
     let intents: NudgeIntents
     var live = false
     var isActive = false
-    var cardEdge: Edge = .bottom
     @Environment(\.hoverCards) private var cards
     @State private var hovered = false
     @State private var textHovered = false
@@ -30,7 +29,7 @@ struct PRRowView: View {
             .buttonStyle(RowButtonStyle(highlighted: revealed, tint: rowTint))
             .focusable(false)
             .onHover { hovered = $0 }
-            .hoverCard(row: row, intents: intents, arrowEdge: cardEdge,
+            .hoverCard(row: row, intents: intents,
                        textHovered: textHovered, rowHovered: hovered, actionsHovered: actionsHovered)
             .contextMenu {
                 RowContextMenu(row: row, state: state, intents: intents,
@@ -70,7 +69,7 @@ struct PRRowView: View {
                 TimerText(since: row.pr.waitingSince, tier: row.tier, live: live, underlined: timerHovered)
                     .animation(.easeOut(duration: 0.12), value: timerHovered)
                     .onHover(perform: hoverTimer)
-                    .anchoredPopover(isPresented: $showBreakdown, arrowEdge: .bottom) {
+                    .anchoredPopover(isPresented: $showBreakdown, placement: .below) {
                         WorkTimePopover(row: row, config: state.settings.workHours, thresholds: state.settings.thresholds)
                     }
             }

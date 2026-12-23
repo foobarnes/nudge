@@ -216,7 +216,7 @@ private struct SnoozedRowView: View {
         .buttonStyle(RowButtonStyle(highlighted: hovered || showSnooze))
         .focusable(false)
         .onHover { hovered = $0 }
-        .hoverCard(row: row, intents: intents, arrowEdge: .bottom,
+        .hoverCard(row: row, intents: intents,
                    textHovered: textHovered, rowHovered: hovered, actionsHovered: actionsHovered)
         .contextMenu {
             RowContextMenu(row: row, state: state, intents: intents, isSnoozed: true,

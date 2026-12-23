@@ -163,9 +163,9 @@ public enum GalleryViews {
 
     /// A row whose hover card `cardOpen` opens instead of the pointer, presented as the app presents it (an
     /// `NSPopover`).
-    @MainActor public static func row(_ row: PRRow, state: NudgeState, intents: NudgeIntents, cardEdge: Edge,
+    @MainActor public static func row(_ row: PRRow, state: NudgeState, intents: NudgeIntents,
                                       cardOpen: Bool) -> some View {
-        OpenCardRow(row: row, state: state, intents: intents, cardEdge: cardEdge, open: cardOpen)
+        OpenCardRow(row: row, state: state, intents: intents, open: cardOpen)
     }
 }
 
@@ -173,12 +173,11 @@ private struct OpenCardRow: View {
     let row: PRRow
     let state: NudgeState
     let intents: NudgeIntents
-    let cardEdge: Edge
     let open: Bool
     @State private var cards = HoverCardCoordinator()
 
     var body: some View {
-        PRRowView(row: row, state: state, intents: intents, live: true, isActive: true, cardEdge: cardEdge)
+        PRRowView(row: row, state: state, intents: intents, live: true, isActive: true)
             .environment(\.hoverCards, cards)
             .onChange(of: open, initial: true) { _, open in cards.openID = open ? row.id : nil }
     }

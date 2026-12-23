@@ -242,8 +242,8 @@ struct GalleryView: View {
             }
             .padding(24)
         case .hoverCardPopover:
-            // Centred, so the card fits whichever way the popover opens.
-            glassPanel { GalleryViews.row(cardRow, state: state, intents: intents, cardEdge: .bottom, cardOpen: cardOpen) }
+            // The card opens outside the window, on its roomier side.
+            glassPanel { GalleryViews.row(cardRow, state: state, intents: intents, cardOpen: cardOpen) }
                 .frame(maxHeight: .infinity)
         case .updateSkip:
             glassPanel { GalleryViews.updateBanner(version: "0.5.0", compact: true, skipShown: skipShown) }
@@ -343,7 +343,6 @@ struct GalleryView: View {
         case .pillExpandedBottom, .morphBottomTrailing, .morphBottomLeading:
             s = .sample(.mixed)
             s.pillExpanded = scene == .pillExpandedBottom
-            s.pillEdge = .bottom
         case .pillExpandedSnoozed:
             s = .sample(.snoozed)
             s.pillExpanded = true

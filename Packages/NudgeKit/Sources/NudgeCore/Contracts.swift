@@ -291,9 +291,6 @@ public struct UpdateStatus: Hashable, Sendable {
     }
 }
 
-/// Window chrome the AppKit shell drives and the pill view reads.
-public enum ScreenEdge: String, Codable, Sendable { case top, bottom, left, right }
-
 /// Single source of truth the views observe. NudgeCore's controller writes it; the shell writes the pill fields.
 @MainActor @Observable
 public final class NudgeState {
@@ -318,7 +315,6 @@ public final class NudgeState {
 
     // Pill chrome (written by the shell).
     public var pillExpanded = false
-    public var pillEdge: ScreenEdge = .top
     public var pillDimmed = false
 
     public init() {}
