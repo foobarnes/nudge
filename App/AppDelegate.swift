@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launch = LaunchOptions()
         updater = Updater(state: state)
         engine = NudgeEngineFactory.make(state: state, fixtureURL: launch.fixtureURL)
-        notifications = NotificationService(state: state)
+        notifications = NotificationService(state: state, enabled: launch.systemNotifications)
         actions = ActionRunner(state: state, alerts: notifications)
 
         let engine = engine!
@@ -134,6 +134,8 @@ struct LaunchOptions {
     /// `-NudgeLabel <text>`: a free-text name for this run (`make run LABEL=...`), shown in the menu bar so parallel
     /// dev builds are easy to tell apart.
     var label: String?
+    /// A short-lived worktree shouldn't ask for its own notification permission unless we're testing banners.
+    var systemNotifications = true
 
     /// What a dev build shows in the menu bar: the label, else the worktree instance, else "DEV".
     var devTag: String {
@@ -150,6 +152,8 @@ struct LaunchOptions {
         if defaults.object(forKey: "NudgeToggleEvery") != nil { toggleEvery = defaults.double(forKey: "NudgeToggleEvery") }
         if defaults.object(forKey: "NudgeSnapEvery") != nil { snapEvery = defaults.double(forKey: "NudgeSnapEvery") }
         label = defaults.string(forKey: "NudgeLabel")
+        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        systemNotifications = arguments["NudgeNotifications"] as? String == "YES"
         #endif
     }
 }

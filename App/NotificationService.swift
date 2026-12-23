@@ -18,14 +18,16 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     nonisolated private static let urlKey = "url"
 
     private let state: NudgeState
-    private let center = UNUserNotificationCenter.current()
+    private let center: UNUserNotificationCenter?
     private var engine: NudgeEngine?
     private var intents = NudgeIntents()
     private var reviewCleanup: Task<Void, Never>?
 
-    init(state: NudgeState) {
+    init(state: NudgeState, enabled: Bool) {
         self.state = state
+        center = enabled ? .current() : nil
         super.init()
+        guard let center else { return }
         center.delegate = self
         center.setNotificationCategories([UNNotificationCategory(
             identifier: Self.reviewCategory,
@@ -47,6 +49,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     /// Asked from `applicationDidFinishLaunching`; an `.accessory` app gets the prompt without activating.
     func authorize() {
+        guard let center else { return }
         Task {
             do { _ = try await center.requestAuthorization(options: [.alert, .sound]) } catch {
                 NSLog("Nudge: notification authorization failed: \(error.localizedDescription)")
@@ -55,6 +58,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func post(_ planned: PlannedNotification) {
+        guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = planned.title
         content.body = planned.body
@@ -76,7 +80,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     func reconcileReviewNotifications(with snapshot: SyncSnapshot) {
         reviewCleanup?.cancel()
         reviewCleanup = nil
-        guard snapshot.isComplete else { return }
+        guard let center, snapshot.isComplete else { return }
 
         let waiting = Set(snapshot.prs.map { $0.url.absoluteString })
         reviewCleanup = Task {
@@ -98,6 +102,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     /// Whether request banners play their own sound (authorized, sounds allowed), so other cues can stay quiet.
     func bannersPlaySound() async -> Bool {
+        guard let center else { return false }
         let settings = await center.notificationSettings()
         return settings.authorizationStatus == .authorized && settings.soundSetting == .enabled
     }
